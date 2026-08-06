@@ -1,0 +1,24 @@
+﻿{
+  "appId": "com.smartattend.app",
+  "appName": "SmartAttend",
+  "webDir": "public",
+  "server": {
+    "url": "https://smarterattend.com/Attendance",
+    "cleartext": false,
+    "allowNavigation": ["smarterattend.com", "*.smarterattend.com", "*"]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "backgroundColor": "#4F6CF7",
+      "androidSplashResourceName": "splash",
+      "showSpinner": true,
+      "spinnerColor": "#ffffff"
+    }
+  }
+}

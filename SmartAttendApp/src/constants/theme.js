@@ -1,0 +1,80 @@
+// SmartAttend Theme Constants
+export const COLORS = {
+  primary: '#4F6CF7',
+  primaryDark: '#3A54D4',
+  primaryLight: '#7B93FF',
+  secondary: '#6C757D',
+  success: '#28A745',
+  danger: '#DC3545',
+  warning: '#FFC107',
+  info: '#17A2B8',
+  light: '#F8F9FA',
+  dark: '#212529',
+  white: '#FFFFFF',
+  black: '#000000',
+  gray: '#6C757D',
+  grayLight: '#E9ECEF',
+  grayDark: '#343A40',
+  background: '#F5F6FA',
+  card: '#FFFFFF',
+  text: '#212529',
+  textSecondary: '#6C757D',
+  textLight: '#ADB5BD',
+  border: '#DEE2E6',
+  shadow: 'rgba(0, 0, 0, 0.08)',
+  overlay: 'rgba(0, 0, 0, 0.5)',
+  late: '#FF6B35',
+  absent: '#DC3545',
+  present: '#28A745',
+  onLeave: '#17A2B8',
+  remote: '#6F42C1',
+};
+
+export const FONTS = {
+  regular: { fontSize: 14, color: COLORS.text },
+  medium: { fontSize: 14, fontWeight: '500', color: COLORS.text },
+  bold: { fontSize: 14, fontWeight: '700', color: COLORS.text },
+  h1: { fontSize: 28, fontWeight: '700', color: COLORS.dark },
+  h2: { fontSize: 22, fontWeight: '700', color: COLORS.dark },
+  h3: { fontSize: 18, fontWeight: '600', color: COLORS.dark },
+  h4: { fontSize: 16, fontWeight: '600', color: COLORS.dark },
+  small: { fontSize: 12, color: COLORS.textSecondary },
+  caption: { fontSize: 11, color: COLORS.textLight },
+};
+
+export const SIZES = {
+  xs: 4,
+  sm: 8,
+  md: 16,
+  lg: 24,
+  xl: 32,
+  xxl: 48,
+  radius: 12,
+  radiusSm: 8,
+  radiusLg: 16,
+  radiusXl: 24,
+};
+
+export const SHADOWS = {
+  sm: {
+    shadowColor: COLORS.black,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  md: {
+    shadowColor: COLORS.black,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  lg: {
+    shadowColor: COLORS.black,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+};

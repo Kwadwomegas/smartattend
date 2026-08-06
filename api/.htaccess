@@ -1,0 +1,5 @@
+RewriteEngine On
+
+# Forward Authorization header — Apache CGI/FastCGI strips it without this
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1

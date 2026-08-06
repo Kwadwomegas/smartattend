@@ -1,0 +1,6 @@
+Options -Indexes
+# Deny direct access to sensitive directories
+<FilesMatch "\.(php|sql|log|env)$">
+  Order deny,allow
+  Deny from all
+</FilesMatch>

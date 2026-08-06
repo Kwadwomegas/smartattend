@@ -1,0 +1,7 @@
+# SmartAttend — uploads are data only. Never execute code from here.
+Options -ExecCGI -Indexes
+RemoveHandler .php .phtml .php3 .php4 .php5 .php7 .phar .cgi .pl .py
+php_flag engine off
+<FilesMatch "(?i)\.(php[0-9]?|phtml|phar|cgi|pl|py|asp|aspx|jsp|sh)$">
+  Require all denied
+</FilesMatch>

@@ -1,0 +1,15 @@
+# Only allow PHP CLI calls and localhost HTTP requests.
+# Deny all other remote access to this directory.
+
+# Apache 2.4+ syntax (mod_authz_core)
+<IfModule mod_authz_core.c>
+    Require local
+</IfModule>
+
+# Fallback for Apache 2.2 (mod_access_compat)
+<IfModule !mod_authz_core.c>
+    Order Deny,Allow
+    Deny from all
+    Allow from 127.0.0.1
+    Allow from ::1
+</IfModule>

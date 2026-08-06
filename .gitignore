@@ -1,0 +1,54 @@
+# ── Credentials & secrets ──────────────────────────────────────────────────
+# Apache server config holds MAIL_USERNAME, MAIL_PASSWORD, JWT_SECRET, etc.
+# NEVER commit this file.
+/../../apache/conf/httpd.conf
+httpd.conf
+
+# Local environment overrides
+.env
+.env.local
+.env.*.local
+
+# ── Uploads (user content, face photos) ────────────────────────────────────
+/uploads/faces/*
+/uploads/documents/*
+!/uploads/faces/.gitkeep
+!/uploads/documents/.gitkeep
+
+# ── PHP / Composer ──────────────────────────────────────────────────────────
+/vendor/
+composer.lock
+
+# ── Logs ────────────────────────────────────────────────────────────────────
+*.log
+/logs/
+
+# ── OS junk ─────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── IDE ─────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ── Diagnostic / test helpers (delete after use) ────────────────────────────
+api/mail-test.php
+
+# ── Android / Mobile build ──────────────────────────────────────────────────
+*.apk
+*.keystore
+*.jks
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+node_modules/
+
+# ── Database dumps (real employee PII / face descriptors) ──────────────────
+# NOTE: schema/migration .sql files in database/ and db/ are real source and
+# must stay tracked — only full data dumps at the project root are excluded.
+/db_backup_*.sql
+backup_err.txt

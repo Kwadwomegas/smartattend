@@ -1,0 +1,6 @@
+# Compress JavaScript so the 664 KB face-api.min.js (and the app modules)
+# transfer ~70% smaller — a meaningful first-load win on mobile networks.
+# Cache is left to each file's own headers / ?v= query-string busting.
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE application/javascript text/javascript application/json
+</IfModule>

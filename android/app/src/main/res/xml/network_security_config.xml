@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SmartAttend network security.
+  The app loads over HTTPS from https://smarterattend.com, which is served via a
+  Cloudflare Tunnel with a publicly-trusted certificate. So the WebView just uses
+  the system trust store — no bundled CA, no per-device install. A trusted HTTPS
+  origin is what makes the camera (getUserMedia) + real face recognition work.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="SmartAttend — Cloud-based Attendance & Workforce Management">
+  <title>SmartAttend</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="/Attendance/manifest.json">
+  <meta name="theme-color" content="#4F6CF7">
+  <meta name="mobile-web-app-capable" content="yes">
+
+  <!-- iOS / Safari -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="SmartAttend">
+  <link rel="apple-touch-icon" href="/Attendance/public/assets/img/icon-192.png">
+  <link rel="apple-touch-icon" sizes="152x152" href="/Attendance/public/assets/img/icon-152.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/Attendance/public/assets/img/icon-192.png">
+
+  <!-- MS Tiles -->
+  <meta name="msapplication-TileColor" content="#4F6CF7">
+  <meta name="msapplication-TileImage" content="/Attendance/public/assets/img/icon-144.png">
+
+  <!-- Preconnect (non-blocking — fine if offline) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  <!-- Fonts: load asynchronously so a DNS failure never blocks the page -->
+  <link rel="preload" as="style"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    onload="this.onload=null;this.rel='stylesheet'">
+  <noscript>
+    <link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  </noscript>
+
+  <!-- Preload face-api so the browser fetches it before JS requests it -->
+  <link rel="preload" as="script" href="/Attendance/public/assets/js/face-api.min.js">
+
+  <!-- Styles -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/Attendance/public/assets/css/main.css?v=12">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234F6CF7'/><text y='22' x='6' font-size='18' fill='white'>S</text></svg>">
+</head>
+<body>
+
+<!-- ============================================================
+     AUTH PAGES
+============================================================ -->
+<div id="auth-root" style="display:none">
+  <!-- Login Page -->
+  <div id="page-login" class="auth-page">
+    <div class="auth-container">
+      <div class="auth-logo">
+        <div class="auth-logo-icon">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <path d="M16 4L28 10V22L16 28L4 22V10L16 4Z" fill="rgba(255,255,255,0.9)"/>
+            <circle cx="16" cy="16" r="5" fill="rgba(79,108,247,0.4)"/>
+          </svg>
+        </div>
+        <h1>SmartAttend</h1>
+        <p>Attendance & Workforce Management</p>
+      </div>
+
+      <div class="card auth-card">
+        <div class="card-body">
+          <h2 style="font-size:1.25rem;font-weight:700;margin-bottom:6px">Welcome back</h2>
+          <p class="text-muted text-sm" style="margin-bottom:24px">Sign in to your organization account</p>
+
+          <form id="login-form" onsubmit="AuthModule.handleLogin(event)">
+            <div class="form-group">
+              <label class="form-label">Email address <span class="required">*</span></label>
+              <div class="input-group">
+                <i data-lucide="mail" class="input-icon" style="width:16px;height:16px"></i>
+                <input type="email" id="login-email" class="form-control" placeholder="admin@organization.com" required>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Password <span class="required">*</span></label>
+              <div class="input-group">
+                <i data-lucide="lock" class="input-icon" style="width:16px;height:16px"></i>
+                <input type="password" id="login-password" class="form-control has-right" placeholder="••••••••" required>
+                <span class="input-icon-right" onclick="AuthModule.togglePassword()">
+                  <i data-lucide="eye" id="pwd-eye" style="width:16px;height:16px"></i>
+                </span>
+              </div>
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;margin-bottom:20px">
+              <a href="#" onclick="AuthModule.showForgotPassword();return false;" style="font-size:0.82rem">Forgot password?</a>
+            </div>
+
+            <button type="submit" id="login-btn" class="btn btn-primary btn-block btn-lg">
+              <span id="login-btn-text">Sign In</span>
+              <div id="login-spinner" class="spinner spinner-sm hidden"></div>
+            </button>
+          </form>
+
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Forced Password Reset Page (shown on first login) ── -->
+  <div id="page-reset-password" class="auth-page" style="display:none">
+    <div class="auth-container">
+      <div class="auth-logo">
+        <div class="auth-logo-icon">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <path d="M16 4L28 10V22L16 28L4 22V10L16 4Z" fill="rgba(255,255,255,0.9)"/>
+            <circle cx="16" cy="16" r="5" fill="rgba(79,108,247,0.4)"/>
+          </svg>
+        </div>
+        <h1>SmartAttend</h1>
+        <p>Attendance &amp; Workforce Management</p>
+      </div>
+
+      <div class="card auth-card">
+        <div class="card-body">
+          <div style="text-align:center;margin-bottom:16px">
+            <div style="display:inline-flex;align-items:center;justify-content:center;
+                        width:52px;height:52px;border-radius:50%;background:#EEF2FF">
+              <i data-lucide="shield-check" style="width:26px;height:26px;color:#4F6CF7"></i>
+            </div>
+          </div>
+          <h2 style="font-size:1.2rem;font-weight:700;margin-bottom:6px;text-align:center">
+            Set Your Password
+          </h2>
+          <p class="text-muted text-sm" style="margin-bottom:24px;text-align:center">
+            For your security, you must choose a new password before continuing.
+          </p>
+
+          <form id="reset-password-form" onsubmit="AuthModule.handlePasswordReset(event)">
+            <div class="form-group">
+              <label class="form-label">Temporary Password <span class="required">*</span></label>
+              <div class="input-group">
+                <i data-lucide="lock" class="input-icon" style="width:16px;height:16px"></i>
+                <input type="password" id="reset-current-pwd" class="form-control"
+                       placeholder="Enter the password from your email" required>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">New Password <span class="required">*</span></label>
+              <div class="input-group">
+                <i data-lucide="lock" class="input-icon" style="width:16px;height:16px"></i>
+                <input type="password" id="reset-new-pwd" class="form-control has-right"
+                       placeholder="At least 8 characters" minlength="8" required>
+                <span class="input-icon-right"
+                      onclick="AuthModule.toggleResetPassword('reset-new-pwd','reset-eye-new')">
+                  <i data-lucide="eye" id="reset-eye-new" style="width:16px;height:16px"></i>
+                </span>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Confirm New Password <span class="required">*</span></label>
+              <div class="input-group">
+                <i data-lucide="lock" class="input-icon" style="width:16px;height:16px"></i>
+                <input type="password" id="reset-confirm-pwd" class="form-control"
+                       placeholder="Repeat your new password" required>
+              </div>
+            </div>
+
+            <button type="submit" id="reset-btn" class="btn btn-primary btn-block btn-lg"
+                    style="margin-top:8px">
+              <span id="reset-btn-text">Set Password &amp; Continue</span>
+              <div id="reset-spinner" class="spinner spinner-sm hidden"></div>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Forgot Password Page ── -->
+  <div id="page-forgot-password" class="auth-page" style="display:none">
+    <div class="auth-container">
+      <div class="auth-logo">
+        <div class="auth-logo-icon">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <path d="M16 4L28 10V22L16 28L4 22V10L16 4Z" fill="rgba(255,255,255,0.9)"/>
+            <circle cx="16" cy="16" r="5" fill="rgba(79,108,247,0.4)"/>
+          </svg>
+        </div>
+        <h1>SmartAttend</h1>
+        <p>Attendance &amp; Workforce Management</p>
+      </div>
+
+      <div class="card auth-card">
+        <div class="card-body">
+          <!-- Step 1: Enter email -->
+          <div id="forgot-step-email">
+            <div style="text-align:center;margin-bottom:16px">
+              <div style="display:inline-flex;align-items:center;justify-content:center;
+                          width:52px;height:52px;border-radius:50%;background:#EEF2FF">
+                <i data-lucide="key-round" style="width:26px;height:26px;color:#4F6CF7"></i>
+              </div>
+            </div>
+            <h2 style="font-size:1.2rem;font-weight:700;margin-bottom:6px;text-align:center">Forgot Password</h2>
+            <p class="text-muted text-sm" style="margin-bottom:24px;text-align:center">
+              Enter your email address and we'll send you a temporary password.
+            </p>
+            <form id="forgot-email-form" onsubmit="AuthModule.handleForgotPassword(event)">
+              <div class="form-group">
+                <label class="form-label">Email Address <span class="required">*</span></label>
+                <div class="input-group">
+                  <i data-lucide="mail" class="input-icon" style="width:16px;height:16px"></i>
+                  <input type="email" id="forgot-email" class="form-control"
+                         placeholder="your@email.com" required>
+                </div>
+              </div>
+              <button type="submit" id="forgot-btn" class="btn btn-primary btn-block btn-lg">
+                <span id="forgot-btn-text">Send Temporary Password</span>
+                <div id="forgot-spinner" class="spinner spinner-sm hidden"></div>
+              </button>
+            </form>
+          </div>
+
+          <!-- Step 2: Success message -->
+          <div id="forgot-step-done" style="display:none;text-align:center">
+            <div style="display:inline-flex;align-items:center;justify-content:center;
+                        width:64px;height:64px;border-radius:50%;background:#ECFDF5;margin-bottom:16px">
+              <i data-lucide="mail-check" style="width:32px;height:32px;color:#16a34a"></i>
+            </div>
+            <h2 style="font-size:1.2rem;font-weight:700;margin-bottom:8px">Check Your Email</h2>
+            <p class="text-muted text-sm" style="margin-bottom:24px">
+              A temporary password has been sent to <strong id="forgot-sent-to"></strong>.
+              Use it to log in, then change your password.
+            </p>
+          </div>
+
+          <button type="button" class="btn btn-ghost btn-block"
+                  onclick="AuthModule.showLogin()" style="margin-top:12px">
+            <i data-lucide="arrow-left" style="width:15px;height:15px;margin-right:6px"></i>
+            Back to Login
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ============================================================
+     SUPER ADMIN PANEL
+============================================================ -->
+<div id="super-admin-root" class="sa-root">
+
+  <!-- ── Sidebar ── -->
+  <aside class="sa-sidebar" id="sa-sidebar">
+    <!-- Logo -->
+    <div class="sa-sidebar-logo">
+      <div class="sidebar-logo-icon">
+        <svg width="20" height="20" viewBox="0 0 32 32" fill="none">
+          <path d="M16 4L28 10V22L16 28L4 22V10L16 4Z" fill="rgba(255,255,255,0.9)"/>
+        </svg>
+      </div>
+      <div class="sa-sidebar-logo-text">
+        <div class="app-name">SmartAttend</div>
+        <div class="sa-super-badge">SUPER ADMIN</div>
+      </div>
+    </div>
+
+    <!-- Nav -->
+    <nav class="sa-sidebar-nav">
+      <div class="nav-section-label">Platform</div>
+      <button class="sa-nav-item active" data-page="overview" onclick="SuperAdmin.showPage('overview')">
+        <span class="nav-icon"><i data-lucide="layout-dashboard" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Overview</span>
+      </button>
+      <button class="sa-nav-item" data-page="orgs" onclick="SuperAdmin.showPage('orgs')">
+        <span class="nav-icon"><i data-lucide="building-2" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Organisations</span>
+      </button>
+    </nav>
+
+    <!-- Footer: collapse toggle (desktop) -->
+    <div class="sidebar-footer">
+      <button class="sidebar-collapse-btn" id="sa-collapse-btn" onclick="SuperAdmin.toggleSidebar()">
+        <i data-lucide="panel-left-close" id="sa-collapse-icon" style="width:18px;height:18px"></i>
+      </button>
+    </div>
+  </aside>
+
+  <!-- Mobile overlay -->
+  <div id="sa-sidebar-overlay" class="hidden"
+    onclick="SuperAdmin.closeMobileSidebar()"
+    style="position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:99"></div>
+
+  <!-- ── Main column ── -->
+  <div class="sa-main-col" id="sa-main-col">
+
+    <!-- Header -->
+    <header class="sa-header">
+      <!-- Hamburger (mobile) -->
+      <button class="header-icon-btn" id="sa-mobile-menu-btn"
+        onclick="SuperAdmin.openMobileSidebar()" style="display:none">
+        <i data-lucide="menu" style="width:18px;height:18px"></i>
+      </button>
+
+      <div style="display:flex;align-items:center;gap:8px;flex:1">
+        <span style="font-weight:700;font-size:1rem;letter-spacing:-0.02em">SmartAttend</span>
+        <span class="sa-super-badge" style="display:none" id="sa-header-badge">SUPER ADMIN</span>
+      </div>
+
+      <div class="sa-header-right">
+        <span id="sa-user-email" class="sa-email-display"></span>
+        <button onclick="AuthModule.logout()" class="btn btn-secondary btn-sm">
+          <i data-lucide="log-out" style="width:14px;height:14px"></i>
+          <span class="sa-signout-label"> Sign out</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Page content -->
+    <main id="sa-content" class="sa-main"></main>
+  </div>
+
+</div>
+
+<!-- ============================================================
+     MAIN APP
+============================================================ -->
+<div id="app-root" class="app-layout" style="display:none">
+
+  <!-- ---- SIDEBAR ---- -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-icon">
+        <svg width="20" height="20" viewBox="0 0 32 32" fill="none">
+          <path d="M16 4L28 10V22L16 28L4 22V10L16 4Z" fill="rgba(255,255,255,0.9)"/>
+        </svg>
+      </div>
+      <div class="sidebar-logo-text">
+        <div class="app-name">SmartAttend</div>
+        <div class="app-tagline">Workforce Management</div>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="nav-section-label">Main</div>
+
+      <button class="nav-item active" data-page="dashboard">
+        <span class="nav-icon"><i data-lucide="layout-dashboard" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Dashboard</span>
+      </button>
+
+      <button class="nav-item" data-page="attendance">
+        <span class="nav-icon"><i data-lucide="clock" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Attendance</span>
+      </button>
+
+      <button class="nav-item" data-page="employees">
+        <span class="nav-icon"><i data-lucide="users" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Employees</span>
+      </button>
+
+      <button class="nav-item" data-page="leaves">
+        <span class="nav-icon"><i data-lucide="calendar-off" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Leave</span>
+        <span class="nav-badge" id="leave-badge" style="display:none">0</span>
+      </button>
+
+      <div class="nav-section-label" style="margin-top:8px">Organization</div>
+
+      <button class="nav-item" data-page="branches">
+        <span class="nav-icon"><i data-lucide="building-2" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Branches</span>
+      </button>
+
+      <button class="nav-item" data-page="departments">
+        <span class="nav-icon"><i data-lucide="folder-open" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Departments</span>
+      </button>
+
+      <button class="nav-item" data-page="shifts">
+        <span class="nav-icon"><i data-lucide="timer" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Shifts</span>
+      </button>
+
+      <div class="nav-section-label" style="margin-top:8px">Analytics</div>
+
+      <button class="nav-item" data-page="analytics">
+        <span class="nav-icon"><i data-lucide="trending-up" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Analytics</span>
+      </button>
+
+      <button class="nav-item" data-page="reports">
+        <span class="nav-icon"><i data-lucide="bar-chart-3" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Reports</span>
+      </button>
+
+      <button class="nav-item" data-page="corrections">
+        <span class="nav-icon"><i data-lucide="file-edit" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Corrections</span>
+        <span class="nav-badge" id="corrections-badge" style="display:none">0</span>
+      </button>
+
+      <button class="nav-item" data-page="field-attendance">
+        <span class="nav-icon"><i data-lucide="map-pin" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Field Attendance</span>
+        <span class="nav-badge" id="field-attendance-badge" style="display:none">0</span>
+      </button>
+
+      <button class="nav-item" data-page="early-checkout">
+        <span class="nav-icon"><i data-lucide="clock" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Early Clock-Out</span>
+        <span class="nav-badge" id="early-checkout-badge" style="display:none">0</span>
+      </button>
+
+      <button class="nav-item" data-page="presence">
+        <span class="nav-icon"><i data-lucide="shield-check" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Presence Integrity</span>
+      </button>
+
+      <button class="nav-item" data-page="rewards">
+        <span class="nav-icon"><i data-lucide="award" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Rewards</span>
+      </button>
+
+      <div class="nav-section-label" style="margin-top:8px">Communication</div>
+
+      <button class="nav-item" data-page="announcements">
+        <span class="nav-icon"><i data-lucide="megaphone" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Announcements</span>
+      </button>
+
+      <button class="nav-item" data-page="payslips">
+        <span class="nav-icon"><i data-lucide="file-text" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Payslips</span>
+      </button>
+
+      <div class="nav-section-label" style="margin-top:8px">System</div>
+
+      <button class="nav-item" data-page="settings">
+        <span class="nav-icon"><i data-lucide="settings" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Settings</span>
+      </button>
+
+      <button class="nav-item" data-page="webhooks" id="nav-webhooks" style="display:none">
+        <span class="nav-icon"><i data-lucide="webhook" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Webhooks</span>
+      </button>
+
+      <button class="nav-item" data-page="scheduled-reports" id="nav-scheduled-reports" style="display:none">
+        <span class="nav-icon"><i data-lucide="calendar-clock" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Scheduled Reports</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <button class="sidebar-collapse-btn" id="collapse-btn" onclick="App.toggleSidebar()">
+        <i data-lucide="panel-left-close" id="collapse-icon" style="width:18px;height:18px"></i>
+      </button>
+    </div>
+  </aside>
+
+  <!-- Mobile sidebar overlay -->
+  <div id="sidebar-overlay" class="hidden" onclick="App.closeMobileSidebar()"
+    style="position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:99"></div>
+
+  <!-- ---- MAIN CONTENT ---- -->
+  <div class="main-content" id="main-content">
+
+    <!-- Header -->
+    <header class="header">
+      <button class="header-icon-btn" id="mobile-menu-btn" onclick="App.openMobileSidebar()"
+        style="display:none">
+        <i data-lucide="menu" style="width:18px;height:18px"></i>
+      </button>
+
+      <div class="header-breadcrumb" id="breadcrumb">
+        <i data-lucide="home" style="width:14px;height:14px"></i>
+        <span class="breadcrumb-sep">/</span>
+        <span class="current" id="page-title-text">Dashboard</span>
+      </div>
+
+      <div class="header-actions">
+        <div class="header-date" id="header-date"></div>
+
+        <!-- Clock-in/out for admin staff who also have an employee record -->
+        <button class="btn btn-primary btn-sm" id="admin-clock-btn"
+          style="display:none;gap:6px;white-space:nowrap"
+          onclick="App.selfClockAction()">
+          <i data-lucide="log-in" id="admin-clock-icon" style="width:14px;height:14px"></i>
+          <span id="admin-clock-label">Clock In</span>
+        </button>
+
+        <button class="header-icon-btn" onclick="App.showNotifications()">
+          <i data-lucide="bell" style="width:18px;height:18px"></i>
+          <span class="badge" id="notif-badge" style="display:none">0</span>
+        </button>
+
+        <div class="dropdown">
+          <div class="header-user" onclick="App.toggleUserMenu()">
+            <div class="header-user-avatar" id="user-avatar">AD</div>
+            <div class="header-user-info">
+              <div class="user-name" id="user-name">Admin</div>
+              <div class="user-role" id="user-role">Administrator</div>
+            </div>
+            <i data-lucide="chevron-down" style="width:14px;height:14px;color:var(--text-muted)"></i>
+          </div>
+          <div class="dropdown-menu" id="user-menu">
+            <div class="dropdown-item" onclick="App.navigate('settings')">
+              <i data-lucide="settings" style="width:16px;height:16px"></i> Settings
+            </div>
+            <div class="dropdown-divider"></div>
+            <div class="dropdown-item danger" onclick="AuthModule.logout()">
+              <i data-lucide="log-out" style="width:16px;height:16px"></i> Sign Out
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Page Content (dynamic) -->
+    <main class="page-content" id="page-content">
+      <!-- Injected by router -->
+    </main>
+  </div>
+</div>
+
+<!-- ============================================================
+     EMPLOYEE PORTAL ROOT  (shown instead of #app-root for role=employee)
+============================================================ -->
+<div id="employee-root" style="display:none"></div>
+
+<!-- ============================================================
+     TOAST CONTAINER
+============================================================ -->
+<div id="toast-container"></div>
+
+<!-- ============================================================
+     SCRIPTS
+============================================================ -->
+<!-- CDN libs — loaded async so they never block page paint -->
+<script src="https://unpkg.com/lucide@0.441.0/dist/umd/lucide.min.js" async></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" async></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+
+<!-- face-api.js (648 KB) is NOT loaded here — face-recognition.js injects it
+     on demand the first time the camera opens (or via the background pre-warm),
+     so normal page loads never pay for it. -->
+
+<!-- App scripts (api.js must be first — it defines CameraCapture, Toast, Utils)
+     ?v= query strings force the browser to reload after code changes
+     All deferred: parse order is preserved, page paints without waiting.        -->
+<script src="/Attendance/public/assets/js/api.js?v=13" defer></script>
+<script src="/Attendance/public/assets/js/map-picker.js?v=1" defer></script>
+<script src="/Attendance/public/assets/js/modules/super-admin.js?v=8" defer></script>
+<script src="/Attendance/public/assets/js/auth.js?v=9" defer></script>
+<script src="/Attendance/public/assets/js/idle-timeout.js?v=1" defer></script>
+<script src="/Attendance/public/assets/js/face-recognition.js?v=30" defer></script>
+<script src="/Attendance/public/assets/js/modal.js?v=1" defer></script>
+<script src="/Attendance/public/assets/js/modules/dashboard.js?v=5" defer></script>
+<script src="/Attendance/public/assets/js/modules/attendance.js?v=11" defer></script>
+<script src="/Attendance/public/assets/js/modules/employees.js?v=16" defer></script>
+<script src="/Attendance/public/assets/js/modules/leaves.js?v=15" defer></script>
+<script src="/Attendance/public/assets/js/modules/branches.js?v=5" defer></script>
+<script src="/Attendance/public/assets/js/modules/reports.js?v=12" defer></script>
+<script src="/Attendance/public/assets/js/modules/corrections.js?v=2" defer></script>
+<script src="/Attendance/public/assets/js/modules/field-attendance.js?v=2" defer></script>
+<script src="/Attendance/public/assets/js/modules/early-checkout.js?v=2" defer></script>
+<script src="/Attendance/public/assets/js/modules/presence.js?v=1" defer></script>
+<script src="/Attendance/public/assets/js/modules/rewards.js?v=2" defer></script>
+<script src="/Attendance/public/assets/js/modules/analytics.js?v=5" defer></script>
+<script src="/Attendance/public/assets/js/modules/leave-calendar.js?v=1" defer></script>
+<script src="/Attendance/public/assets/js/modules/documents.js?v=3" defer></script>
+<script src="/Attendance/public/assets/js/modules/offline-queue.js?v=1" defer></script>
+<script src="/Attendance/public/assets/js/modules/employee-portal.js?v=38" defer></script>
+<script src="/Attendance/public/assets/js/modules/announcements.js?v=1" defer></script>
+<script src="/Attendance/public/assets/js/modules/payslips.js?v=1" defer></script>
+<script src="/Attendance/public/assets/js/modules/webhooks.js?v=1" defer></script>
+<script src="/Attendance/public/assets/js/modules/scheduled-reports.js?v=1" defer></script>
+<script src="/Attendance/public/assets/js/app.js?v=25" defer></script>
+
+<!-- Service Worker registration -->
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('/Attendance/sw.js', { scope: '/Attendance/' })
+        .then(reg => {
+          console.log('[SW] Registered — scope:', reg.scope);
+          // Prompt user to refresh when a new SW version is waiting
+          reg.addEventListener('updatefound', () => {
+            const newWorker = reg.installing;
+            newWorker.addEventListener('statechange', () => {
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                console.log('[SW] Update available — will activate on next load');
+              }
+            });
+          });
+        })
+        .catch(err => console.warn('[SW] Registration failed:', err));
+    });
+  }
+</script>
+
+</body>
+</html>

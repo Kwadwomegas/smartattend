@@ -1,0 +1,13 @@
+# Keep the EAS upload small + reliable. EAS runs prebuild in the cloud, so
+# native folders and build artifacts are not needed.
+node_modules/
+android/
+ios/
+.expo/
+dist/
+web-build/
+*.apk
+*.aab
+*.keystore
+*.jks
+.gradle/
