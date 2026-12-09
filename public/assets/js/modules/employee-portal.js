@@ -459,16 +459,36 @@ const EmployeePortal = (() => {
             </div>
           </div>
         </button>`;
+    } else if (_todayLog.check_in && !_todayLog.check_out && _todayLog.break_started_at) {
+      // On an (optional) break — the main action is to come back.
+      heroVariant   = 'active';
+      heroIcon      = '☕';
+      heroTitle     = 'On Break';
+      heroSub       = `Since ${Utils.formatTime(_todayLog.break_started_at)} · ${_elapsed(_todayLog.break_started_at)}`;
+      heroBadge     = '<span class="ep-hero-badge-late">Break</span>';
+      actionBtn = `
+        <button class="ep-action-btn ep-action-break" onclick="EmployeePortal.endBreak()">
+          <div class="ep-action-inner">
+            <i data-lucide="coffee" style="width:26px;height:26px"></i>
+            <div>
+              <div class="ep-action-label">END BREAK</div>
+              <div class="ep-action-sub">Tap when you are back at work</div>
+            </div>
+          </div>
+        </button>
+        <button class="ep-break-link" onclick="EmployeePortal.startCheckOut()">Clock out instead</button>`;
     } else if (_todayLog.check_in && !_todayLog.check_out) {
       const since   = Utils.formatTime(_todayLog.check_in);
       const elapsed = _elapsed(_todayLog.check_in);
+      const brk     = +_todayLog.break_minutes || 0;
       heroVariant   = 'active';
       heroIcon      = '✅';
       heroTitle     = 'Currently Clocked In';
-      heroSub       = `Since ${since} · ${elapsed} elapsed`;
+      heroSub       = `Since ${since} · ${elapsed} elapsed${brk ? ` · ${brk} min break` : ''}`;
       heroBadge     = _todayLog.is_late
         ? '<span class="ep-hero-badge-late">Late</span>'
         : '<span class="ep-hero-badge-ontime">On Time</span>';
+      // Breaks are optional — a quiet secondary link, never in the way of clocking out.
       actionBtn = `
         <button class="ep-action-btn ep-action-out" onclick="EmployeePortal.startCheckOut()">
           <div class="ep-action-pulse ep-action-pulse-out"></div>
@@ -479,13 +499,16 @@ const EmployeePortal = (() => {
               <div class="ep-action-sub">Tap to end your shift</div>
             </div>
           </div>
-        </button>`;
+        </button>
+        <button class="ep-break-link" onclick="EmployeePortal.startBreak()">
+          <i data-lucide="coffee" style="width:14px;height:14px"></i> Take a break (optional)</button>`;
     } else {
       const hrs   = parseFloat(_todayLog.work_hours || _todayLog.working_hours || 0).toFixed(1);
+      const brkDone = +_todayLog.break_minutes || 0;
       heroVariant = 'done';
       heroIcon    = '🏁';
       heroTitle   = 'Shift Complete';
-      heroSub     = `${Utils.formatTime(_todayLog.check_in)} → ${Utils.formatTime(_todayLog.check_out)} · ${hrs}h worked`;
+      heroSub     = `${Utils.formatTime(_todayLog.check_in)} → ${Utils.formatTime(_todayLog.check_out)} · ${hrs}h worked${brkDone ? ` (after ${brkDone} min break)` : ""}`;
       actionBtn   = `
         <button class="ep-action-btn ep-action-done" disabled>
           <div class="ep-action-inner">
@@ -2097,6 +2120,17 @@ const EmployeePortal = (() => {
     return _doClockAction('out');
   }
 
+  /* Optional breaks — no face check; the server only requires being clocked in. */
+  async function _breakAction(kind) {
+    const res = await API.post(`/attendance/break/${kind}`, {});
+    if (!res?.success) return;   // API layer already shows the server's message
+    Toast.success(kind === 'start' ? 'Break started ☕' : 'Back to work', res.message || '');
+    await _loadTodayLog();
+    _renderDashboard();
+  }
+  function startBreak() { return _breakAction('start'); }
+  function endBreak()   { return _breakAction('end'); }
+
   /**
    * Fire-and-forget: log a failed face-verification attempt to the server
    * so administrators can audit unauthorized access attempts.
@@ -2993,6 +3027,8 @@ const EmployeePortal = (() => {
     toggleUserMenu,
     startCheckIn,
     startCheckOut,
+    startBreak,
+    endBreak,
     exportAttendance,
     submitLeave,
     updateLeaveEndDate,

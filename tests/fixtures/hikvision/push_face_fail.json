@@ -1,0 +1,3 @@
+{"ipAddress":"192.168.1.64","macAddress":"aa:bb:cc:00:11:22","dateTime":"2026-12-08T08:01:10+00:00",
+ "eventType":"AccessControllerEvent","eventState":"active",
+ "AccessControllerEvent":{"majorEventType":5,"subEventType":76,"serialNo":103,"currentVerifyMode":"face"}}

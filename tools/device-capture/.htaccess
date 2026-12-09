@@ -1,0 +1,11 @@
+# Phase 0 device-capture tool (dev only).
+# Keep the raw multipart body in php://input instead of letting PHP consume it.
+<IfModule php_module>
+  php_flag enable_post_data_reading Off
+</IfModule>
+
+# Saved captures and probe output contain face snapshots / device identifiers — never serve them.
+RedirectMatch 404 ^.*/tools/device-capture/(captures|probe)(/.*)?$
+<FilesMatch "\.(ps1|md)$">
+  Require all denied
+</FilesMatch>

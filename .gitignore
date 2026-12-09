@@ -52,3 +52,7 @@ node_modules/
 # must stay tracked — only full data dumps at the project root are excluded.
 /db_backup_*.sql
 backup_err.txt
+
+# Phase 0 device-capture output (face snapshots, device identifiers)
+/tools/device-capture/captures/
+/tools/device-capture/probe/

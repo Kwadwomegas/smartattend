@@ -41,7 +41,7 @@
 
   <!-- Styles -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/Attendance/public/assets/css/main.css?v=12">
+  <link rel="stylesheet" href="/Attendance/public/assets/css/main.css?v=13">
 
   <!-- Favicon -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234F6CF7'/><text y='22' x='6' font-size='18' fill='white'>S</text></svg>">
@@ -444,6 +444,11 @@
         <span class="nav-label">Settings</span>
       </button>
 
+      <button class="nav-item" data-page="devices">
+        <span class="nav-icon"><i data-lucide="scan-face" style="width:18px;height:18px"></i></span>
+        <span class="nav-label">Terminals</span>
+      </button>
+
       <button class="nav-item" data-page="webhooks" id="nav-webhooks" style="display:none">
         <span class="nav-icon"><i data-lucide="webhook" style="width:18px;height:18px"></i></span>
         <span class="nav-label">Webhooks</span>
@@ -560,7 +565,7 @@
 <script src="/Attendance/public/assets/js/face-recognition.js?v=30" defer></script>
 <script src="/Attendance/public/assets/js/modal.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/modules/dashboard.js?v=5" defer></script>
-<script src="/Attendance/public/assets/js/modules/attendance.js?v=11" defer></script>
+<script src="/Attendance/public/assets/js/modules/attendance.js?v=13" defer></script>
 <script src="/Attendance/public/assets/js/modules/employees.js?v=16" defer></script>
 <script src="/Attendance/public/assets/js/modules/leaves.js?v=15" defer></script>
 <script src="/Attendance/public/assets/js/modules/branches.js?v=5" defer></script>
@@ -574,12 +579,13 @@
 <script src="/Attendance/public/assets/js/modules/leave-calendar.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/modules/documents.js?v=3" defer></script>
 <script src="/Attendance/public/assets/js/modules/offline-queue.js?v=1" defer></script>
-<script src="/Attendance/public/assets/js/modules/employee-portal.js?v=38" defer></script>
+<script src="/Attendance/public/assets/js/modules/employee-portal.js?v=39" defer></script>
 <script src="/Attendance/public/assets/js/modules/announcements.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/modules/payslips.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/modules/webhooks.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/modules/scheduled-reports.js?v=1" defer></script>
-<script src="/Attendance/public/assets/js/app.js?v=25" defer></script>
+<script src="/Attendance/public/assets/js/modules/devices.js?v=2" defer></script>
+<script src="/Attendance/public/assets/js/app.js?v=26" defer></script>
 
 <!-- Service Worker registration -->
 <script>

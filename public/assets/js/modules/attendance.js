@@ -6,6 +6,22 @@ const AttendanceModule = {
   currentPage: 1,
   filters: {},
 
+  /** Small tag under a clock time showing how it was recorded (app / QR / terminal / HR). */
+  _sourceBadge(source, deviceLabel) {
+    const map = {
+      device:      ['Terminal', 'scan-face', 'rgba(16,185,129,0.14)', '#065f46'],
+      qr:          ['QR',       'qr-code',   'rgba(79,108,247,0.12)', 'var(--primary)'],
+      hr_override: ['HR',       'user-cog',  'rgba(245,158,11,0.14)', '#92400e'],
+      app:         ['App',      'smartphone','rgba(100,116,139,0.12)','var(--text-muted)'],
+    };
+    const m = map[source];
+    if (!m) return '';
+    const title = source === 'device' && deviceLabel ? deviceLabel : `Recorded via ${m[0]}`;
+    return `<div class="text-xs" style="margin-top:2px"><span class="badge" title="${Utils.esc(title)}"
+      style="background:${m[2]};color:${m[3]};font-size:0.62rem;padding:1px 5px">
+      <i data-lucide="${m[1]}" style="width:9px;height:9px"></i> ${m[0]}</span></div>`;
+  },
+
   async render() {
     document.getElementById('page-content').innerHTML = `
       <div class="page-header">
@@ -211,9 +227,18 @@ const AttendanceModule = {
           <span class="text-sm ${r.is_late ? 'text-warning' : ''}" style="font-weight:${r.check_in ? 600 : 400}">
             ${r.check_in ? Utils.formatTime(r.check_in) : '—'}
           </span>
+          ${r.check_in ? AttendanceModule._sourceBadge(r.check_in_source, r.check_in_device) : ''}
         </td>
-        <td><span class="text-sm">${r.check_out ? Utils.formatTime(r.check_out) : '—'}</span></td>
-        <td><span class="text-sm font-semibold">${r.work_hours ? r.work_hours + 'h' : '—'}</span></td>
+        <td>
+          <span class="text-sm">${r.check_out ? Utils.formatTime(r.check_out) : '—'}</span>
+          ${r.check_out ? AttendanceModule._sourceBadge(r.check_out_source, r.check_out_device) : ''}
+        </td>
+        <td>
+          <span class="text-sm font-semibold">${r.work_hours ? r.work_hours + 'h' : '—'}</span>
+          ${r.break_started_at && !r.check_out
+            ? `<div class="text-xs" style="color:#B45309;margin-top:2px">☕ On break since ${Utils.formatTime(r.break_started_at)}</div>`
+            : +r.break_minutes ? `<div class="text-xs text-muted" style="margin-top:2px">${+r.break_minutes} min break</div>` : ''}
+        </td>
         <td>${Utils.statusBadge(r.status)}</td>
         <td>
           ${r.is_geofence_valid === null ? '—' :
@@ -232,7 +257,16 @@ const AttendanceModule = {
             // The server records GPS for every clock-in (on-site, remote, field
             // worker and field assignment), so display it whenever it exists.
             const hasGeo  = r.check_in_lat || r.check_out_lat;
-            if (!hasGeo) return '<span class="text-muted text-sm">—</span>';
+            const flag = r.device_flag_reason
+              ? `<span class="badge badge-absent" style="font-size:0.66rem" title="${Utils.esc(r.device_flag_reason)}">⚠ Review</span>` : '';
+            if (!hasGeo && (r.check_in_source === 'device' || r.check_out_source === 'device')) {
+              const term = (r.check_in_source === 'device' ? r.check_in_device : r.check_out_device) || 'Terminal';
+              return `<div style="display:flex;flex-direction:column;gap:3px;align-items:flex-start">
+                <span class="badge" style="background:rgba(16,185,129,0.14);color:#065f46;font-size:0.66rem">On-site</span>
+                <span class="text-sm" title="Clocked at a registered terminal">${Utils.esc(term.replace(/^Terminal:\s*/, ''))}</span>
+                ${flag}</div>`;
+            }
+            if (!hasGeo) return flag || '<span class="text-muted text-sm">—</span>';
             const addr = r.check_in_address || r.check_out_address || '';
             const tag = r.field_request_id
               ? '<span class="badge" style="background:rgba(111,66,193,0.12);color:#6f42c1;font-size:0.66rem">Field Assignment</span>'

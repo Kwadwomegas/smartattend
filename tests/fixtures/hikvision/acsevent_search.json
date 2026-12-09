@@ -1,0 +1,6 @@
+{"AcsEvent":{"searchID":"replay-fixture","responseStatusStrg":"OK","numOfMatches":3,"totalMatches":3,
+ "InfoList":[
+  {"major":5,"minor":75,"time":"2026-12-08T07:58:03+00:00","employeeNoString":"T-0001","serialNo":101,"currentVerifyMode":"face","attendanceStatus":"undefined"},
+  {"major":5,"minor":76,"time":"2026-12-08T08:01:10+00:00","serialNo":103,"currentVerifyMode":"face"},
+  {"major":5,"minor":1,"time":"2026-12-08T17:04:40+00:00","employeeNoString":"T-0001","serialNo":102,"currentVerifyMode":"card","attendanceStatus":"undefined"}
+ ]}}

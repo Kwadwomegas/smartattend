@@ -95,6 +95,21 @@ Register-SmartAttendTask `
     -Time       "18:05" `
     -Description "SmartAttend: ensure approved leaves have on_leave attendance rows"
 
+# 5. Attendance terminal health — every 15 minutes
+#    Tells HR once per outage when a face terminal has been silent for 2 h
+#    during working hours. Repeating trigger, so not via the daily helper.
+$healthTask = "SmartAttend - Terminal Health"
+Unregister-ScheduledTask -TaskName $healthTask -Confirm:$false -ErrorAction SilentlyContinue
+Register-ScheduledTask `
+    -TaskName    $healthTask `
+    -Action      (New-ScheduledTaskAction -Execute $php -Argument "$cronDir\device_health.php" -WorkingDirectory $cronDir) `
+    -Trigger     (New-ScheduledTaskTrigger -Once -At "00:00" -RepetitionInterval (New-TimeSpan -Minutes 15)) `
+    -Settings    (New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -StartWhenAvailable) `
+    -Description "SmartAttend: alert HR when an attendance terminal stops reporting" `
+    -RunLevel    Highest `
+    -Force | Out-Null
+Write-Host "  [OK]  $healthTask  every 15 min" -ForegroundColor Green
+
 Write-Host ""
 Write-Host "  All tasks registered. Verify in Task Scheduler > Task Scheduler Library." -ForegroundColor Cyan
 Write-Host ""

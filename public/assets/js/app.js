@@ -53,7 +53,7 @@ const App = {
     OfflineQueue.init();
 
     const pwaAction = new URLSearchParams(window.location.search).get('action');
-    const validPages = ['dashboard', 'attendance', 'employees', 'leaves', 'branches', 'departments', 'shifts', 'analytics', 'reports', 'corrections', 'field-attendance', 'early-checkout', 'presence', 'rewards', 'settings', 'announcements', 'payslips', 'webhooks', 'scheduled-reports'];
+    const validPages = ['dashboard', 'attendance', 'employees', 'leaves', 'branches', 'departments', 'shifts', 'analytics', 'reports', 'corrections', 'field-attendance', 'early-checkout', 'presence', 'rewards', 'settings', 'announcements', 'payslips', 'webhooks', 'scheduled-reports', 'devices'];
     this.navigate(validPages.includes(pwaAction) ? pwaAction : 'dashboard');
 
     // Load dashboard stats in bg
@@ -235,7 +235,7 @@ const App = {
     // we only need rules for supervisor, hr_manager, and org_admin.
     const restricted = {
       // Supervisors: monitor their team only — no config or HR tools
-      supervisor: ['employees', 'branches', 'departments', 'shifts', 'analytics', 'reports', 'settings', 'field-attendance', 'early-checkout', 'rewards'],
+      supervisor: ['employees', 'branches', 'departments', 'shifts', 'analytics', 'reports', 'settings', 'field-attendance', 'early-checkout', 'rewards', 'devices'],
       // NB: 'presence' is intentionally NOT restricted for supervisors — they run spot checks.
       // HR Managers: full operational access, no org config
       hr_manager: [],
@@ -287,6 +287,7 @@ const App = {
       payslips:           'Payslips',
       webhooks:           'Webhook Integrations',
       'scheduled-reports':'Scheduled Reports',
+      devices:            'Attendance Terminals',
     };
     document.getElementById('page-title-text').textContent = titles[page] || page;
 
@@ -318,6 +319,7 @@ const App = {
       payslips:            () => PayslipsModule.render(),
       webhooks:            () => WebhooksModule.render(),
       'scheduled-reports': () => ScheduledReportsModule.render(),
+      devices:             () => DevicesModule.render(),
     };
 
     if (modules[page]) {

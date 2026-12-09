@@ -28,6 +28,8 @@ require_once __DIR__ . '/helpers/Password.php';
 require_once __DIR__ . '/helpers/Upload.php';
 require_once __DIR__ . '/helpers/StatsService.php';
 require_once __DIR__ . '/helpers/WebhookDispatcher.php';
+require_once __DIR__ . '/helpers/BreakService.php';
+require_once __DIR__ . '/helpers/DeviceEventService.php';
 require_once __DIR__ . '/helpers/XLSXWriter.php';
 require_once __DIR__ . '/helpers/FaceMatcher.php';
 
@@ -65,6 +67,7 @@ require_once __DIR__ . '/controllers/AnnouncementController.php';
 require_once __DIR__ . '/controllers/PayslipController.php';
 require_once __DIR__ . '/controllers/WebhookController.php';
 require_once __DIR__ . '/controllers/ScheduledReportController.php';
+require_once __DIR__ . '/controllers/DeviceController.php';
 
 // PHP version guard
 if (PHP_MAJOR_VERSION < 7 || (PHP_MAJOR_VERSION === 7 && PHP_MINOR_VERSION < 4)) {
@@ -112,6 +115,8 @@ $routes = [
     // Attendance
     'POST /attendance/check-in'   => [AttendanceController::class, 'checkIn'],
     'POST /attendance/check-out'  => [AttendanceController::class, 'checkOut'],
+    'POST /attendance/break/start' => [AttendanceController::class, 'breakStart'],
+    'POST /attendance/break/end'   => [AttendanceController::class, 'breakEnd'],
     'POST /attendance/face-fail'  => [AttendanceController::class, 'logFaceFail'],
     'GET  /attendance'            => [AttendanceController::class, 'index'],
     'GET  /attendance/today'      => [AttendanceController::class, 'todaySummary'],
@@ -233,6 +238,12 @@ $routes = [
     // QR attendance token
     'GET    /attendance/qr-token'   => [AttendanceController::class, 'qrToken'],
     'POST   /attendance/qr-checkin' => [AttendanceController::class, 'qrCheckIn'],
+
+    // Physical terminals — ingest is PUBLIC (authenticated by the ?t= secret, not a JWT)
+    'POST   /devices/ingest'        => [DeviceController::class, 'ingest'],
+    'GET    /devices'               => [DeviceController::class, 'index'],
+    'POST   /devices'               => [DeviceController::class, 'store'],
+    'GET    /device-events'         => [DeviceController::class, 'review'],
 
     // Super Admin — platform overview
     'GET  /super-admin/stats'         => [SuperAdminController::class, 'stats'],
@@ -375,6 +386,15 @@ $paramRoutes = [
     // Scheduled Report CRUD
     'PUT    /scheduled-reports/{id}'   => [ScheduledReportController::class, 'update'],
     'DELETE /scheduled-reports/{id}'   => [ScheduledReportController::class, 'destroy'],
+
+    // Physical terminals
+    'GET    /devices/{id}'                  => [DeviceController::class, 'show'],
+    'PUT    /devices/{id}'                  => [DeviceController::class, 'update'],
+    'DELETE /devices/{id}'                  => [DeviceController::class, 'destroy'],
+    'POST   /devices/{id}/rotate-token'     => [DeviceController::class, 'rotateToken'],
+    'GET    /devices/{id}/events'           => [DeviceController::class, 'events'],
+    'POST   /device-events/{id}/reprocess'  => [DeviceController::class, 'reprocess'],
+    'POST   /device-events/{id}/assign'     => [DeviceController::class, 'assign'],
 ];
 
 $allRoutes = array_merge($routes, $paramRoutes);

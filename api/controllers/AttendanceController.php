@@ -21,6 +21,7 @@ class AttendanceController {
         AuthMiddleware::requireAny();
         $orgId = AuthMiddleware::orgId();
         // qrCheckIn() pre-parses the body (php://input is already consumed there)
+        $viaQr = self::$qrBody !== null;
         $body  = self::$qrBody ?? (json_decode(file_get_contents('php://input'), true) ?? []);
         self::$qrBody = null;
 
@@ -264,6 +265,7 @@ class AttendanceController {
                 'check_in_device'  => $isManualOverride
                     ? '[HR Override by user ' . AuthMiddleware::userId() . ']'
                     : substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 100),
+                'check_in_source'  => $isManualOverride ? 'hr_override' : ($viaQr ? 'qr' : 'app'),
                 'is_late'          => $isLate,
                 'is_geofence_valid'=> $insideGeofence ? 1 : 0,
                 'face_confidence'  => $confidence,
@@ -290,6 +292,7 @@ class AttendanceController {
                 'check_in_device'  => $isManualOverride
                     ? '[HR Override by user ' . AuthMiddleware::userId() . ']'
                     : substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 100),
+                'check_in_source'  => $isManualOverride ? 'hr_override' : ($viaQr ? 'qr' : 'app'),
                 'is_late'          => $isLate,
                 'is_geofence_valid'=> $insideGeofence ? 1 : 0,
                 'face_confidence'  => $confidence,
@@ -493,8 +496,9 @@ class AttendanceController {
             // time() which can drift a few seconds from $checkOutDT.
             $checkInTime  = strtotime($log['check_in']);
             $checkOutTime = strtotime($checkOutDT);
-            $workSeconds  = $checkOutTime - $checkInTime;
-            $workHours    = round($workSeconds / 3600, 2);
+            // Optional breaks: clocking out mid-break ends it; break time is unpaid.
+            $breakMins    = BreakService::closeOpenAt($log, $checkOutDT, $isManualOverride ? 'hr_override' : 'app');
+            $workHours    = BreakService::netHours($log['check_in'], $checkOutDT, $breakMins);
 
             if ($log['end_time']) {
                 $shiftEnd = strtotime("$today {$log['end_time']}");
@@ -519,6 +523,8 @@ class AttendanceController {
             'check_out_device'   => $isManualOverride
                 ? '[HR Override by user ' . AuthMiddleware::userId() . ']'
                 : substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 100),
+            'check_out_source'   => $isManualOverride ? 'hr_override' : 'app',
+            'check_out_device_id'=> null,
             'is_early_departure' => $isEarlyDep,
             'is_remote'          => $checkoutIsRemote,
             'work_hours'         => $workHours,
@@ -541,6 +547,57 @@ class AttendanceController {
             'overtime_hours'=> $overtimeHours,
             'is_early'      => (bool)$isEarlyDep,
         ], 'Check-out recorded successfully');
+    }
+
+    // POST /attendance/break/start  |  POST /attendance/break/end
+    // Optional breaks. Employees act on themselves; HR may pass employee_id.
+    public static function breakStart(): void { self::breakAction('start'); }
+    public static function breakEnd(): void   { self::breakAction('end'); }
+
+    private static function breakAction(string $action): void {
+        AuthMiddleware::requireAny();
+        $orgId = AuthMiddleware::orgId();
+        $body  = json_decode(file_get_contents('php://input'), true) ?? [];
+        $isHR  = in_array(AuthMiddleware::role(), ['hr_manager', 'org_admin', 'super_admin'], true);
+
+        if ($isHR && !empty($body['employee_id'])) {
+            $emp = Database::fetchOne('SELECT id FROM employees WHERE id = ? AND organization_id = ? AND is_active = 1',
+                [(int)$body['employee_id'], $orgId]);
+        } else {
+            $emp = Database::fetchOne('SELECT id FROM employees WHERE user_id = ? AND organization_id = ? AND is_active = 1',
+                [AuthMiddleware::userId(), $orgId]);
+        }
+        if (!$emp) Response::notFound('Employee profile not found');
+
+        $today = self::orgToday($orgId);
+        $now   = (new \DateTime('now', new \DateTimeZone(
+            Database::fetchOne('SELECT timezone FROM organizations WHERE id = ?', [$orgId])['timezone'] ?? APP_TIMEZONE
+        )))->format('Y-m-d H:i:s');
+        $source = ($isHR && !empty($body['employee_id'])) ? 'hr_override' : 'app';
+
+        Database::beginTransaction();
+        try {
+            $log = Database::fetchOne(
+                'SELECT * FROM attendance_logs WHERE employee_id = ? AND date = ? AND organization_id = ? FOR UPDATE',
+                [$emp['id'], $today, $orgId]
+            );
+            if (!$log || !$log['check_in']) { Database::rollback(); Response::error('Clock in before starting a break', 409); }
+
+            if ($action === 'start') {
+                $err = BreakService::start($log, $now, $source);
+                if ($err) { Database::rollback(); Response::error($err, 409); }
+                Database::commit();
+                Response::success(['break_started_at' => $now], 'Break started — tap End Break when you are back');
+            }
+            [$mins, $err] = BreakService::end($log, $now, $source);
+            if ($err) { Database::rollback(); Response::error($err, 409); }
+            Database::commit();
+            $total = (int)$log['break_minutes'] + $mins;
+            Response::success(['break_minutes' => $mins, 'total_break_minutes' => $total], "Welcome back — {$mins} min break recorded");
+        } catch (\Throwable $e) {
+            if (Database::getInstance()->inTransaction()) Database::rollback();
+            throw $e;
+        }
     }
 
     // GET /api/attendance
@@ -682,7 +739,7 @@ class AttendanceController {
             $in  = strtotime($updateData['check_in']);
             $out = strtotime($updateData['check_out']);
             if ($out > $in) {
-                $updateData['work_hours'] = round(($out - $in) / 3600, 2);
+                $updateData['work_hours'] = BreakService::netHours($updateData['check_in'], $updateData['check_out'], (int)($log['break_minutes'] ?? 0));
             }
         }
 
