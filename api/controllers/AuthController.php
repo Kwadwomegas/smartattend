@@ -326,9 +326,9 @@ class AuthController {
             // Send email (best-effort — don't fail the request if mail fails)
             try {
                 if (MAIL_HOST && MAIL_USERNAME) {
-                    $mailer = new Mailer();
-                    $mailer->send(
+                    Mailer::send(
                         $user['email'],
+                        '',
                         'Password Reset — ' . APP_NAME,
                         "<h2>Password Reset Request</h2>
                          <p>Hello,</p>
