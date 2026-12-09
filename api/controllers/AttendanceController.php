@@ -974,7 +974,7 @@ class AttendanceController {
         AuthMiddleware::requireHR();
         $orgId  = AuthMiddleware::orgId();
         $window = max(1, min((int)($_GET['window'] ?? 15), 60)); // minutes, 1-60
-        $date   = date('Y-m-d');
+        $date   = self::orgToday($orgId);
 
         // Expire token at the next full $window boundary
         $now      = time();
@@ -1005,12 +1005,15 @@ class AttendanceController {
         $userId = AuthMiddleware::userId();
         $body   = json_decode(file_get_contents('php://input'), true) ?? [];
 
+        // Same biometric contract as checkIn(): the raw face_descriptor is
+        // required and re-matched server-side by FaceMatcher::verify(). A
+        // client-reported face_confidence is ignored (never trusted).
         $v = Validator::make($body, [
             'token'          => 'required',
             'latitude'       => 'required|numeric',
             'longitude'      => 'required|numeric',
             'face_photo'     => 'required',
-            'face_confidence'=> 'required|numeric',
+            'face_descriptor'=> 'required',
         ]);
         if ($v->fails()) Response::error('Validation failed', 422, $v->errors());
 
