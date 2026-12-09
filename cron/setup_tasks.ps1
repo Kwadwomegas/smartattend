@@ -95,6 +95,15 @@ Register-SmartAttendTask `
     -Time       "18:05" `
     -Description "SmartAttend: ensure approved leaves have on_leave attendance rows"
 
+# 4b. Terminal scan photos — 2:30 AM
+#     Deletes face photos older than each terminal's retention period.
+Register-SmartAttendTask `
+    -TaskName   "SmartAttend - Purge Terminal Photos" `
+    -Script     "$cronDir\purge_device_snapshots.php" `
+    -Argument   "" `
+    -Time       "02:30" `
+    -Description "SmartAttend: delete terminal scan photos past their retention period"
+
 # 5. Attendance terminal health — every 15 minutes
 #    Tells HR once per outage when a face terminal has been silent for 2 h
 #    during working hours. Repeating trigger, so not via the daily helper.

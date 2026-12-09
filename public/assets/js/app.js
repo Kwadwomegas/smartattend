@@ -340,11 +340,11 @@ const App = {
     if (this.sidebarCollapsed) {
       sidebar.classList.add('collapsed');
       main.classList.add('sidebar-collapsed');
-      icon.setAttribute('data-lucide', 'panel-left-open');
+      icon.setAttribute('data-lucide', 'menu');
     } else {
       sidebar.classList.remove('collapsed');
       main.classList.remove('sidebar-collapsed');
-      icon.setAttribute('data-lucide', 'panel-left-close');
+      icon.setAttribute('data-lucide', 'menu');
     }
     safeIcons();
   },

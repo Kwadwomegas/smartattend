@@ -340,6 +340,19 @@ input, select, textarea { font-family: inherit; }
   cursor: pointer;
 }
 .header-icon-btn:hover { background: var(--bg); color: var(--text-primary); }
+
+/* Sidebar collapse toggle — top-left of the header bar (desktop/tablet) */
+.header-collapse-btn {
+  flex-shrink: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  margin-right: 4px;
+}
+.header-collapse-btn:hover { background: var(--bg); color: var(--primary); }
+@media (max-width: 768px) {
+  .header-collapse-btn { display: none !important; }   /* mobile uses the slide-in menu button */
+}
 .header-icon-btn .badge {
   position: absolute;
   top: -4px;

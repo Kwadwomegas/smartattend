@@ -180,6 +180,7 @@ const API = (() => {
     setTokens,
     clearTokens,
     getToken,
+    buildUrl,
 
     get:    (endpoint)       => request('GET',    endpoint),
     post:   (endpoint, body) => request('POST',   endpoint, body),

@@ -36,11 +36,20 @@ class DeviceController {
         }
         if (!$device['is_active']) Response::forbidden('Terminal is disabled');
 
-        $touch = ['last_seen_at' => date('Y-m-d H:i:s'), 'last_ip' => substr($ip, 0, 45), 'offline_notified_at' => null];
+        // Optional allow-list: only the site's public IP(s) may push for this terminal.
+        if (!self::ipAllowed($ip, $device['allowed_ips'] ?? null)) {
+            error_log("[Device] push for device {$device['id']} from non-allowed IP $ip — rejected");
+            Response::forbidden('This network is not allowed for this terminal');
+        }
+
+        $touch =['last_seen_at' => date('Y-m-d H:i:s'), 'last_ip' => substr($ip, 0, 45), 'offline_notified_at' => null];
         Database::update('attendance_devices', $touch, 'id = ?', [$device['id']]);
 
         $events  = DeviceEventService::eventsFromRequest();
         $results = [];
+        // A photo can only be tied to a scan unambiguously when the push carries one event.
+        $accessCount = count(array_filter($events, fn($e) => DeviceEventService::isAccessEvent(DeviceEventService::normalize($e))));
+        $photo = (!empty($device['store_snapshots']) && $accessCount === 1) ? self::uploadedJpeg() : null;
         foreach ($events as $raw) {
             $n = DeviceEventService::normalize($raw);
 
@@ -62,7 +71,11 @@ class DeviceController {
             }
             // A processing failure surfaces as a 500 so the terminal re-sends;
             // the serialNo idempotency key makes the retry safe.
-            $results[] = DeviceEventService::ingest($device, $raw);
+            $out = DeviceEventService::ingest($device, $raw);
+            if ($photo !== null && empty($out['replay']) && !empty($out['event_id'])) {
+                self::saveSnapshot((int)$device['id'], (int)$out['event_id'], $photo);
+            }
+            $results[] = $out;
             $device = Database::fetchOne('SELECT * FROM attendance_devices WHERE id = ?', [$device['id']]);
         }
 
@@ -82,6 +95,144 @@ class DeviceController {
         }
     }
 
+    /**
+     * Allow-list check. $list is comma-separated exact IPs (v4 or v6) and/or
+     * IPv4 CIDR ranges; empty = any address allowed.
+     */
+    public static function ipAllowed(string $ip, ?string $list): bool {
+        $list = trim((string)$list);
+        if ($list === '') return true;
+        foreach (array_filter(array_map('trim', explode(',', $list))) as $entry) {
+            if (strcasecmp($entry, $ip) === 0) return true;
+            if (preg_match('#^(\d{1,3}(?:\.\d{1,3}){3})/(\d{1,2})$#', $entry, $m)
+                && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                $bits = (int)$m[2];
+                $mask = $bits === 0 ? 0 : (~0 << (32 - $bits)) & 0xFFFFFFFF;
+                if ((ip2long($ip) & $mask) === (ip2long($m[1]) & $mask)) return true;
+            }
+        }
+        return false;
+    }
+
+    // ── Scan photos (optional, off by default — biometric data) ───
+
+    /** Private folder, never web-served; HR reads photos through snapshot(). */
+    public static function snapshotDir(): string {
+        $dir = dirname(__DIR__, 2) . '/storage/device-snapshots/';
+        if (!is_dir($dir)) @mkdir($dir, 0750, true);
+        if (!is_file($dir . '.htaccess')) {
+            @file_put_contents($dir . '.htaccess', "# Biometric photos — never served directly\nRequire all denied\n");
+        }
+        return $dir;
+    }
+
+    /** First uploaded part that really is a JPEG/PNG under 2 MB, as bytes. */
+    private static function uploadedJpeg(): ?string {
+        foreach ($_FILES as $f) {
+            if (!is_array($f) || !empty($f['error']) || empty($f['tmp_name']) || ($f['size'] ?? 0) > 2 * 1024 * 1024) continue;
+            $info = @getimagesize($f['tmp_name']);
+            if ($info && in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG], true)) {
+                return (string)file_get_contents($f['tmp_name']);
+            }
+        }
+        return null;
+    }
+
+    private static function saveSnapshot(int $deviceId, int $eventId, string $bytes): void {
+        try {
+            $rel = "dev{$deviceId}/" . date('Ym') . "/{$eventId}.jpg";
+            $abs = self::snapshotDir() . $rel;
+            if (!is_dir(dirname($abs))) @mkdir(dirname($abs), 0750, true);
+            if (file_put_contents($abs, $bytes) !== false) {
+                Database::update('device_events', ['snapshot_path' => $rel], 'id = ?', [$eventId]);
+            }
+        } catch (\Throwable $e) {
+            error_log('[Device] snapshot save failed: ' . $e->getMessage());   // never fail the scan over a photo
+        }
+    }
+
+    // GET /device-events/{id}/snapshot   (HR) — streams the stored photo
+    public static function snapshot(int $eventId): void {
+        AuthMiddleware::requireHR();
+        $row = Database::fetchOne('SELECT snapshot_path FROM device_events WHERE id = ? AND organization_id = ?',
+            [$eventId, AuthMiddleware::orgId()]);
+        $path = $row['snapshot_path'] ?? null;
+        $abs  = $path ? realpath(self::snapshotDir() . $path) : false;
+        $root = realpath(self::snapshotDir());
+        if (!$abs || !$root || strpos($abs, $root) !== 0 || !is_file($abs)) Response::notFound('No photo for this scan');
+        self::audit('device_event.view_snapshot', $eventId, [], 'device_event');
+        header('Content-Type: image/jpeg');
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
+        header('Content-Length: ' . filesize($abs));
+        readfile($abs);
+        exit;
+    }
+
+    // ── Reconciliation ────────────────────────────────────────
+
+    // GET /devices/{id}/reconciliation?from=YYYY-MM-DD&to=YYYY-MM-DD
+    // Per-day counts by outcome, plus gaps in the terminal's serialNo sequence
+    // (each gap = events the terminal numbered but the server never received).
+    public static function reconciliation(int $id): void {
+        AuthMiddleware::requireHR();
+        $d    = self::findOwned($id);
+        $tz   = DeviceEventService::orgTz((int)$d['organization_id']);
+        $isDate = fn($v) => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v);
+        $to   = $isDate($_GET['to'] ?? null)   ? $_GET['to']   : (new \DateTimeImmutable('today', $tz))->format('Y-m-d');
+        $from = $isDate($_GET['from'] ?? null) ? $_GET['from'] : (new \DateTimeImmutable("$to -6 days", $tz))->format('Y-m-d');
+        if ($from > $to) [$from, $to] = [$to, $from];
+        $params = [$id, "$from 00:00:00", "$to 23:59:59"];
+
+        $rows = Database::fetchAll(
+            "SELECT DATE(COALESCE(event_time, received_at)) AS day, result, COUNT(*) AS n
+             FROM device_events
+             WHERE device_id = ? AND COALESCE(event_time, received_at) BETWEEN ? AND ?
+             GROUP BY day, result ORDER BY day",
+            $params
+        );
+        $days = [];
+        foreach ($rows as $r) {
+            $day = $r['day'];
+            $days[$day] ??= ['date' => $day, 'received' => 0, 'applied' => 0, 'breaks' => 0, 'repeats' => 0, 'ignored' => 0, 'needs_review' => 0, 'on_leave' => 0];
+            $n = (int)$r['n'];
+            $days[$day]['received'] += $n;
+            match ($r['result']) {
+                'check_in', 'check_out'   => $days[$day]['applied'] += $n,
+                'break_start', 'break_end' => $days[$day]['breaks'] += $n,
+                'duplicate'               => $days[$day]['repeats'] += $n,
+                'ignored'                 => $days[$day]['ignored'] += $n,
+                'on_leave'                => $days[$day]['on_leave'] += $n,
+                default                   => $days[$day]['needs_review'] += $n,   // unknown_person, out_of_window, error
+            };
+        }
+
+        $serials = array_map('intval', array_column(Database::fetchAll(
+            'SELECT serial_no FROM device_events
+             WHERE device_id = ? AND serial_no IS NOT NULL AND COALESCE(event_time, received_at) BETWEEN ? AND ?
+             ORDER BY serial_no', $params), 'serial_no'));
+        $gaps = []; $missing = 0;
+        for ($i = 1, $c = count($serials); $i < $c; $i++) {
+            $gap = $serials[$i] - $serials[$i - 1] - 1;
+            if ($gap > 0) {
+                $missing += $gap;
+                if (count($gaps) < 50) $gaps[] = ['from' => $serials[$i - 1] + 1, 'to' => $serials[$i] - 1, 'count' => $gap];
+            }
+        }
+
+        Response::success([
+            'device'        => ['id' => (int)$d['id'], 'name' => $d['name']],
+            'from'          => $from,
+            'to'            => $to,
+            'days'          => array_values($days),
+            'serial_range'  => $serials ? ['first' => $serials[0], 'last' => end($serials)] : null,
+            'missing_count' => $missing,
+            'missing'       => $gaps,
+            'note'          => 'Missing serial numbers are events the terminal recorded but never delivered. '
+                             . 'Export them from the terminal (Event search) and load them with scripts/device-replay.php.',
+        ]);
+    }
+
     // ── Management (HR / admin) ───────────────────────────────
 
     public static function index(): void {
@@ -90,6 +241,7 @@ class DeviceController {
         $rows = Database::fetchAll(
             "SELECT d.id, d.uuid, d.name, d.model, d.branch_id, b.name AS branch_name, d.serial_number, d.mac_address,
                     d.ingest_token_hint, d.direction_mode, d.debounce_minutes, d.accepted_minors, d.max_event_age_days,
+                    d.allowed_ips, d.store_snapshots, d.snapshot_retention_days,
                     d.is_active, d.last_seen_at, d.last_event_at, d.last_ip, d.created_at,
                     (SELECT COUNT(*) FROM device_events ev WHERE ev.device_id = d.id AND ev.result IN ('check_in','check_out')
                        AND ev.event_time >= CURDATE()) AS scans_today,
@@ -220,7 +372,8 @@ class DeviceController {
         $rows = Database::fetchAll(
             "SELECT ev.id, ev.device_id, d.name AS device_name, ev.serial_no, ev.event_time, ev.received_at,
                     ev.employee_no, ev.employee_id, e.first_name, e.last_name, e.staff_id,
-                    ev.minor, ev.verify_mode, ev.attendance_status, ev.result, ev.flagged, ev.result_detail, ev.attendance_log_id
+                    ev.minor, ev.verify_mode, ev.attendance_status, ev.result, ev.flagged, ev.result_detail, ev.attendance_log_id,
+                    (ev.snapshot_path IS NOT NULL) AS has_snapshot
              FROM device_events ev
              JOIN attendance_devices d ON d.id = ev.device_id
              LEFT JOIN employees e ON e.id = ev.employee_id
@@ -276,6 +429,23 @@ class DeviceController {
             $out['max_event_age_days'] = $v;
         }
         if (array_key_exists('is_active', $b)) $out['is_active'] = !empty($b['is_active']) ? 1 : 0;
+        if (array_key_exists('allowed_ips', $b)) {
+            $entries = array_values(array_filter(array_map('trim', preg_split('/[\s,]+/', (string)$b['allowed_ips']))));
+            foreach ($entries as $e) {
+                $ok = filter_var($e, FILTER_VALIDATE_IP)
+                   || (preg_match('#^(\d{1,3}(?:\.\d{1,3}){3})/(\d{1,2})$#', $e, $m) && filter_var($m[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && (int)$m[2] <= 32);
+                if (!$ok) Response::error("Allowed networks: '$e' is not an IP address or IPv4 range like 41.66.10.0/24", 422);
+            }
+            $joined = implode(',', $entries);
+            if (strlen($joined) > 500) Response::error('Allowed networks list is too long', 422);
+            $out['allowed_ips'] = $joined === '' ? null : $joined;
+        }
+        if (array_key_exists('store_snapshots', $b)) $out['store_snapshots'] = !empty($b['store_snapshots']) ? 1 : 0;
+        if (array_key_exists('snapshot_retention_days', $b)) {
+            $v = (int)$b['snapshot_retention_days'];
+            if ($v < 1 || $v > 365) Response::error('Photo retention must be 1–365 days', 422);
+            $out['snapshot_retention_days'] = $v;
+        }
         return $out;
     }
 
@@ -314,13 +484,13 @@ class DeviceController {
         return json_decode(file_get_contents('php://input'), true) ?? [];
     }
 
-    private static function audit(string $action, int $modelId, array $new): void {
+    private static function audit(string $action, int $modelId, array $new, string $model = 'attendance_device'): void {
         try {
             Database::insert('audit_logs', [
                 'organization_id' => AuthMiddleware::orgId(),
                 'user_id'         => AuthMiddleware::userId(),
                 'action'          => $action,
-                'model'           => 'attendance_device',
+                'model'           => $model,
                 'model_id'        => $modelId,
                 'new_values'      => $new ? json_encode($new) : null,
                 'ip_address'      => $_SERVER['REMOTE_ADDR'] ?? null,

@@ -114,11 +114,6 @@ const EmployeePortal = (() => {
             </button>
           </nav>
 
-          <div class="sidebar-footer">
-            <button class="sidebar-collapse-btn" id="ep-collapse-btn" onclick="EmployeePortal.toggleSidebar()">
-              <i data-lucide="panel-left-close" id="ep-collapse-icon" style="width:18px;height:18px"></i>
-            </button>
-          </div>
         </aside>
 
         <!-- Mobile sidebar overlay -->
@@ -130,6 +125,9 @@ const EmployeePortal = (() => {
 
           <!-- Header -->
           <header class="header">
+            <button class="header-icon-btn header-collapse-btn" id="ep-collapse-btn" onclick="EmployeePortal.toggleSidebar()" title="Collapse menu" aria-label="Toggle menu">
+              <i data-lucide="menu" id="ep-collapse-icon" style="width:20px;height:20px"></i>
+            </button>
             <button class="header-icon-btn" id="ep-mobile-menu-btn"
               onclick="EmployeePortal.openMobileSidebar()" style="display:none">
               <i data-lucide="menu" style="width:18px;height:18px"></i>
@@ -224,7 +222,7 @@ const EmployeePortal = (() => {
     if (!sidebar) return;
     const collapsed = sidebar.classList.toggle('collapsed');
     main?.classList.toggle('sidebar-collapsed', collapsed);
-    icon?.setAttribute('data-lucide', collapsed ? 'panel-left-open' : 'panel-left-close');
+    icon?.setAttribute('data-lucide', collapsed ? 'menu' : 'menu');
     safeIcons();
   }
 

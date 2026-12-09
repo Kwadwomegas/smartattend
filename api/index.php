@@ -395,6 +395,8 @@ $paramRoutes = [
     'GET    /devices/{id}/events'           => [DeviceController::class, 'events'],
     'POST   /device-events/{id}/reprocess'  => [DeviceController::class, 'reprocess'],
     'POST   /device-events/{id}/assign'     => [DeviceController::class, 'assign'],
+    'GET    /device-events/{id}/snapshot'   => [DeviceController::class, 'snapshot'],
+    'GET    /devices/{id}/reconciliation'   => [DeviceController::class, 'reconciliation'],
 ];
 
 $allRoutes = array_merge($routes, $paramRoutes);

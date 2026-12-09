@@ -55,11 +55,11 @@ const SuperAdmin = (() => {
     if (_sidebarCollapsed) {
       sidebar.classList.add('collapsed');
       mainCol.classList.add('sidebar-collapsed');
-      icon?.setAttribute('data-lucide', 'panel-left-open');
+      icon?.setAttribute('data-lucide', 'menu');
     } else {
       sidebar.classList.remove('collapsed');
       mainCol.classList.remove('sidebar-collapsed');
-      icon?.setAttribute('data-lucide', 'panel-left-close');
+      icon?.setAttribute('data-lucide', 'menu');
     }
     safeIcons();
   }

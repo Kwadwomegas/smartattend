@@ -25,6 +25,7 @@ require_once "$root/api/helpers/DeviceEventService.php";
 require_once "$root/api/middleware/AuthMiddleware.php";
 require_once "$root/api/controllers/EarlyCheckoutController.php";
 require_once "$root/api/controllers/PresenceController.php";
+require_once "$root/api/controllers/DeviceController.php";
 
 $BASE  = rtrim($argv[1] ?? 'http://localhost/Attendance', '/');
 $ORG   = 1;
@@ -63,9 +64,19 @@ $day  = fn(int $ago, string $hm) => (new DateTimeImmutable("today -$ago days $hm
 $date = fn(int $ago) => (new DateTimeImmutable("today -$ago days", $tz))->format('Y-m-d');
 
 // ── Fixtures ─────────────────────────────────────────────────
-$created = ['users' => [], 'employees' => [], 'device' => null];
+$created = ['users' => [], 'employees' => [], 'device' => null, 'device2' => null];
 $cleanup = function () use (&$created, $NAME) {
-    if ($created['device']) Database::query('DELETE FROM device_events WHERE device_id = ?', [$created['device']]);
+    foreach (array_filter([$created['device'], $created['device2'] ?? null]) as $dv) {
+        Database::query("DELETE FROM audit_logs WHERE model = 'device_event' AND model_id IN (SELECT id FROM device_events WHERE device_id = ?)", [$dv]);
+        Database::query('DELETE FROM device_events WHERE device_id = ?', [$dv]);
+        $snapDir = DeviceController::snapshotDir() . "dev$dv";
+        if (is_dir($snapDir)) {
+            $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($snapDir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+            foreach ($it as $p) $p->isDir() ? @rmdir($p->getPathname()) : @unlink($p->getPathname());
+            @rmdir($snapDir);
+        }
+    }
+    if (!empty($created['device2'])) Database::query('DELETE FROM attendance_devices WHERE id = ?', [$created['device2']]);
     foreach ($created['employees'] as $e) {
         Database::query('DELETE FROM presence_checks WHERE employee_id = ?', [$e]);
         Database::query('DELETE FROM attendance_logs WHERE employee_id = ?', [$e]);
@@ -83,7 +94,7 @@ $cleanup = function () use (&$created, $NAME) {
         Database::query('DELETE FROM users WHERE id = ?', [$u]);
     }
     Database::query("DELETE FROM rate_limits WHERE action = 'device_ingest' AND ip_address IN ('127.0.0.1','::1')");
-    $created = ['users' => [], 'employees' => [], 'device' => null];
+    $created = ['users' => [], 'employees' => [], 'device' => null, 'device2' => null];
 };
 register_shutdown_function($cleanup);
 
@@ -232,6 +243,54 @@ check('same secret from a different MAC → 403', $c === 403, "got $c");
 [$c, $j] = http('POST', $url . $token, json_encode(['eventType' => 'heartBeat', 'macAddress' => 'aa:bb:cc:00:11:22', 'dateTime' => $day(0, '09:00')]), ['Content-Type: application/json']);
 check('raw JSON heartbeat → 200 heartbeat', $c === 200 && ($j['data']['results'][0]['result'] ?? '') === 'heartbeat', (string)$c);
 
+echo "\n[2b] Hardening: network allow-list, scan photos, two terminals\n";
+check('allow-list: exact IP matches', DeviceController::ipAllowed('41.66.10.25', '41.66.10.25'));
+check('allow-list: IPv4 range matches inside, not outside',
+    DeviceController::ipAllowed('41.66.10.99', '10.0.0.1,41.66.10.0/24') && !DeviceController::ipAllowed('41.66.11.1', '41.66.10.0/24'));
+check('allow-list: empty means any network', DeviceController::ipAllowed('8.8.8.8', null) && DeviceController::ipAllowed('8.8.8.8', ''));
+$hb = json_encode(['eventType' => 'heartBeat', 'macAddress' => 'aa:bb:cc:00:11:22']);
+Database::update('attendance_devices', ['allowed_ips' => '203.0.113.0/24'], 'id = ?', [$created['device']]);
+[$c] = http('POST', $url . $token, $hb, ['Content-Type: application/json']);
+check('push from a network not on the list → 403', $c === 403, "got $c");
+Database::update('attendance_devices', ['allowed_ips' => '127.0.0.1,::1'], 'id = ?', [$created['device']]);
+[$c] = http('POST', $url . $token, $hb, ['Content-Type: application/json']);
+check('push from an allowed network → 200', $c === 200, "got $c");
+Database::update('attendance_devices', ['allowed_ips' => null], 'id = ?', [$created['device']]);
+
+// Scan photos: kept only when the terminal's setting is on, in a private folder.
+$jpg = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "$TAG-real.jpg";
+$im = imagecreatetruecolor(8, 8); imagejpeg($im, $jpg); imagedestroy($im);
+$pushWithPhoto = fn(int $serial, string $when) => http('POST', $url . $token, [
+    'AccessControllerEvent' => json_encode(ev($serial, $when, $s)),
+    'Picture' => new CURLFile($jpg, 'image/jpeg', 'face.jpg'),
+]);
+$pushWithPhoto(53, $day(5, '12:00'));
+$row = Database::fetchOne('SELECT id, snapshot_path FROM device_events WHERE device_id = ? AND serial_no = 53', [$created['device']]);
+check('photo discarded while the setting is off (default)', $row && $row['snapshot_path'] === null, json_encode($row));
+Database::update('attendance_devices', ['store_snapshots' => 1], 'id = ?', [$created['device']]);
+$pushWithPhoto(54, $day(5, '15:00'));
+$photoEvt = Database::fetchOne('SELECT id, snapshot_path FROM device_events WHERE device_id = ? AND serial_no = 54', [$created['device']]);
+$photoFile = $photoEvt && $photoEvt['snapshot_path'] ? DeviceController::snapshotDir() . $photoEvt['snapshot_path'] : '';
+check('photo kept when the setting is on', $photoFile !== '' && is_file($photoFile), json_encode($photoEvt));
+[$c] = http('GET', "$BASE/storage/device-snapshots/" . ($photoEvt['snapshot_path'] ?? 'x'));
+check('photo folder is not reachable from the web', $c === 403 || $c === 404, "got $c");
+@unlink($jpg);
+
+// Second terminal: in at the entrance, out at the back door.
+$token2 = bin2hex(random_bytes(24));
+$created['device2'] = (int)Database::insert('attendance_devices', [
+    'uuid' => Database::uuid(), 'organization_id' => $ORG, 'name' => 'E2E Terminal B',
+    'ingest_token_hash' => hash('sha256', $token2), 'ingest_token_hint' => substr($token2, -6),
+]);
+$dev2 = Database::fetchOne('SELECT * FROM attendance_devices WHERE id = ?', [$created['device2']]);
+DeviceEventService::ingest($dev(), ev(90, $day(4, '08:00'), $s));
+$r = DeviceEventService::ingest($dev2, ev(51, $day(4, '13:10'), $s));   // serial 51 already used on terminal A
+$l = logFor($emp['id'], $date(4));
+check('same serial number on another terminal is a new scan, not a repeat', $r['result'] === 'check_out' && empty($r['replay']), json_encode($r));
+check('log records which terminal saw the in and the out',
+    (int)$l['check_in_device_id'] === $created['device'] && (int)$l['check_out_device_id'] === $created['device2'],
+    json_encode([$l['check_in_device_id'], $l['check_out_device_id']]));
+
 echo "\n[3] Replay script idempotency\n";
 $fx = json_decode(file_get_contents("$root/tests/fixtures/hikvision/acsevent_search.json"), true);
 foreach ($fx['AcsEvent']['InfoList'] as &$i) {
@@ -266,6 +325,40 @@ else {
     check('rotate-token returns a push URL once', $c === 200 && str_contains($j['data']['push_url'] ?? '', '&t='), (string)$c);
     [$c] = http('POST', $url . $token, json_encode(['eventType' => 'heartBeat']), ['Content-Type: application/json']);
     check('old secret stops working after rotation', $c === 401, "got $c");
+
+    // Phase 3: settings validation, photo viewer, reconciliation, retention purge.
+    [$c] = http('PUT', "$BASE/api/index.php?_path=/devices/{$created['device']}", json_encode(['allowed_ips' => 'not-an-ip']), $auth);
+    check('invalid allowed network rejected → 422', $c === 422, "got $c");
+    [$c, $j] = http('PUT', "$BASE/api/index.php?_path=/devices/{$created['device']}", json_encode(['allowed_ips' => '41.66.10.0/24 127.0.0.1', 'snapshot_retention_days' => 14]), $auth);
+    $d = $dev();
+    check('allowed networks and retention saved', $c === 200 && $d['allowed_ips'] === '41.66.10.0/24,127.0.0.1' && (int)$d['snapshot_retention_days'] === 14, json_encode([$c, $d['allowed_ips']]));
+    Database::update('attendance_devices', ['allowed_ips' => null], 'id = ?', [$created['device']]);
+
+    if (!empty($photoEvt['id'])) {
+        $ch = curl_init("$BASE/api/index.php?_path=/device-events/{$photoEvt['id']}/snapshot");
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => [$auth[0]]]);
+        $img = curl_exec($ch); $c = curl_getinfo($ch, CURLINFO_HTTP_CODE); $ct = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE); curl_close($ch);
+        check('HR views a scan photo through the API', $c === 200 && str_starts_with($ct, 'image/jpeg') && @getimagesizefromstring((string)$img) !== false, "$c $ct");
+        $aud = (int)Database::fetchOne("SELECT COUNT(*) c FROM audit_logs WHERE action = 'device_event.view_snapshot' AND model = 'device_event' AND model_id = ?", [$photoEvt['id']])['c'];
+        check('photo view is audit-logged', $aud === 1, (string)$aud);
+        [$c] = http('GET', "$BASE/api/index.php?_path=/device-events/{$photoEvt['id']}/snapshot", null, ['Authorization: Bearer ' . JWT::generateAccessToken($eu ?? Database::fetchOne('SELECT id, uuid, organization_id, role, email FROM users WHERE id = ?', [$emp['user_id']]))]);
+        check('employees cannot view scan photos', $c === 403, "got $c");
+    }
+
+    [$c, $j] = http('GET', "$BASE/api/index.php?_path=/devices/{$created['device']}/reconciliation&from=" . $date(10) . '&to=' . $date(0), null, $auth);
+    $gap = array_values(array_filter($j['data']['missing'] ?? [], fn($g) => $g['from'] <= 65 && $g['to'] >= 69));
+    $sumRecv = array_sum(array_column($j['data']['days'] ?? [], 'received'));
+    $dbRecv  = (int)Database::fetchOne('SELECT COUNT(*) c FROM device_events WHERE device_id = ? AND COALESCE(event_time, received_at) BETWEEN ? AND ?',
+        [$created['device'], $date(10) . ' 00:00:00', $date(0) . ' 23:59:59'])['c'];
+    check('reconciliation counts every stored scan', $c === 200 && $sumRecv === $dbRecv && $dbRecv > 0, "$c $sumRecv vs $dbRecv");
+    check('reconciliation finds the never-delivered serials 65–69', (bool)$gap, json_encode($j['data']['missing'] ?? null));
+
+    if (!empty($photoEvt['id'])) {
+        Database::query('UPDATE device_events SET received_at = DATE_SUB(NOW(), INTERVAL 20 DAY) WHERE id = ?', [$photoEvt['id']]);
+        exec('"' . PHP_BINARY . '" ' . escapeshellarg("$root/cron/purge_device_snapshots.php") . ' 2>&1', $po);
+        $after = Database::fetchOne('SELECT snapshot_path FROM device_events WHERE id = ?', [$photoEvt['id']]);
+        check('photos past retention (14 days) are deleted by the purge job', $after['snapshot_path'] === null && !is_file($photoFile), implode(' ', $po));
+    }
 
     $eu = Database::fetchOne('SELECT id, uuid, organization_id, role, email FROM users WHERE id = ?', [$emp['user_id']]);
     Database::update('users', ['last_activity_at' => date('Y-m-d H:i:s')], 'id = ?', [$eu['id']]);

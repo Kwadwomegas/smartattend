@@ -41,7 +41,7 @@
 
   <!-- Styles -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/Attendance/public/assets/css/main.css?v=13">
+  <link rel="stylesheet" href="/Attendance/public/assets/css/main.css?v=14">
 
   <!-- Favicon -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234F6CF7'/><text y='22' x='6' font-size='18' fill='white'>S</text></svg>">
@@ -281,12 +281,6 @@
       </button>
     </nav>
 
-    <!-- Footer: collapse toggle (desktop) -->
-    <div class="sidebar-footer">
-      <button class="sidebar-collapse-btn" id="sa-collapse-btn" onclick="SuperAdmin.toggleSidebar()">
-        <i data-lucide="panel-left-close" id="sa-collapse-icon" style="width:18px;height:18px"></i>
-      </button>
-    </div>
   </aside>
 
   <!-- Mobile overlay -->
@@ -299,6 +293,10 @@
 
     <!-- Header -->
     <header class="sa-header">
+      <!-- Collapse sidebar (desktop) -->
+      <button class="header-icon-btn header-collapse-btn" id="sa-collapse-btn" onclick="SuperAdmin.toggleSidebar()" title="Collapse menu" aria-label="Toggle menu">
+        <i data-lucide="menu" id="sa-collapse-icon" style="width:20px;height:20px"></i>
+      </button>
       <!-- Hamburger (mobile) -->
       <button class="header-icon-btn" id="sa-mobile-menu-btn"
         onclick="SuperAdmin.openMobileSidebar()" style="display:none">
@@ -460,11 +458,6 @@
       </button>
     </nav>
 
-    <div class="sidebar-footer">
-      <button class="sidebar-collapse-btn" id="collapse-btn" onclick="App.toggleSidebar()">
-        <i data-lucide="panel-left-close" id="collapse-icon" style="width:18px;height:18px"></i>
-      </button>
-    </div>
   </aside>
 
   <!-- Mobile sidebar overlay -->
@@ -476,6 +469,10 @@
 
     <!-- Header -->
     <header class="header">
+      <!-- Collapse sidebar (desktop) — top-left, mobile uses the button below -->
+      <button class="header-icon-btn header-collapse-btn" id="collapse-btn" onclick="App.toggleSidebar()" title="Collapse menu" aria-label="Toggle menu">
+        <i data-lucide="menu" id="collapse-icon" style="width:20px;height:20px"></i>
+      </button>
       <button class="header-icon-btn" id="mobile-menu-btn" onclick="App.openMobileSidebar()"
         style="display:none">
         <i data-lucide="menu" style="width:18px;height:18px"></i>
@@ -557,9 +554,9 @@
 <!-- App scripts (api.js must be first — it defines CameraCapture, Toast, Utils)
      ?v= query strings force the browser to reload after code changes
      All deferred: parse order is preserved, page paints without waiting.        -->
-<script src="/Attendance/public/assets/js/api.js?v=13" defer></script>
+<script src="/Attendance/public/assets/js/api.js?v=14" defer></script>
 <script src="/Attendance/public/assets/js/map-picker.js?v=1" defer></script>
-<script src="/Attendance/public/assets/js/modules/super-admin.js?v=8" defer></script>
+<script src="/Attendance/public/assets/js/modules/super-admin.js?v=9" defer></script>
 <script src="/Attendance/public/assets/js/auth.js?v=9" defer></script>
 <script src="/Attendance/public/assets/js/idle-timeout.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/face-recognition.js?v=30" defer></script>
@@ -579,13 +576,13 @@
 <script src="/Attendance/public/assets/js/modules/leave-calendar.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/modules/documents.js?v=3" defer></script>
 <script src="/Attendance/public/assets/js/modules/offline-queue.js?v=1" defer></script>
-<script src="/Attendance/public/assets/js/modules/employee-portal.js?v=39" defer></script>
+<script src="/Attendance/public/assets/js/modules/employee-portal.js?v=41" defer></script>
 <script src="/Attendance/public/assets/js/modules/announcements.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/modules/payslips.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/modules/webhooks.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/modules/scheduled-reports.js?v=1" defer></script>
-<script src="/Attendance/public/assets/js/modules/devices.js?v=2" defer></script>
-<script src="/Attendance/public/assets/js/app.js?v=26" defer></script>
+<script src="/Attendance/public/assets/js/modules/devices.js?v=3" defer></script>
+<script src="/Attendance/public/assets/js/app.js?v=27" defer></script>
 
 <!-- Service Worker registration -->
 <script>

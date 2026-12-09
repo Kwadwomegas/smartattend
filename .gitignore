@@ -56,3 +56,6 @@ backup_err.txt
 # Phase 0 device-capture output (face snapshots, device identifiers)
 /tools/device-capture/captures/
 /tools/device-capture/probe/
+
+# Terminal scan photos (biometric data) — never commit
+storage/device-snapshots/

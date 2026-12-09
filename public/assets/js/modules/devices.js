@@ -95,6 +95,7 @@ const DevicesModule = {
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button class="btn btn-xs btn-secondary" onclick="DevicesModule.showEvents(${d.id})">Scans</button>
+          <button class="btn btn-xs btn-secondary" onclick="DevicesModule.showReport(${d.id})">Report</button>
           <button class="btn btn-xs btn-secondary" onclick="DevicesModule.openForm(${d.id})">Edit</button>
           <button class="btn btn-xs btn-secondary" onclick="DevicesModule.rotate(${d.id})">New push URL</button>
           <button class="btn btn-xs btn-secondary" onclick="DevicesModule.toggle(${d.id}, ${+d.is_active})">${+d.is_active ? 'Disable' : 'Enable'}</button>
@@ -143,6 +144,7 @@ const DevicesModule = {
       ? `${Utils.esc(ev.first_name + ' ' + ev.last_name)} <span class="text-muted text-xs">${Utils.esc(ev.staff_id || '')}</span>`
       : `<span class="text-muted">Employee No ${Utils.esc(ev.employee_no || '—')}</span>`;
     const actions = [];
+    if (+ev.has_snapshot) actions.push(`<button class="btn btn-xs btn-secondary" onclick="DevicesModule.viewPhoto(${ev.id})">Photo</button>`);
     if (ev.result === 'unknown_person') actions.push(`<button class="btn btn-xs btn-primary" onclick="DevicesModule.openAssign(${ev.id}, '${Utils.jsArg(ev.employee_no || '')}')">Assign</button>`);
     if (['out_of_window', 'error', 'on_leave'].includes(ev.result)) actions.push(`<button class="btn btn-xs btn-secondary" onclick="DevicesModule.reprocess(${ev.id})">Apply anyway</button>`);
     return `<tr>
@@ -153,6 +155,60 @@ const DevicesModule = {
       <td class="text-sm text-muted" style="max-width:280px">${Utils.esc(ev.result_detail || '')}</td>
       <td style="white-space:nowrap">${actions.join(' ')}</td>
     </tr>`;
+  },
+
+  // Photo endpoint needs the auth header, so fetch it as a blob instead of <img src>.
+  async viewPhoto(eventId) {
+    try {
+      const res = await fetch(API.buildUrl(`/device-events/${eventId}/snapshot`),
+        { headers: { Authorization: 'Bearer ' + API.getToken() } });
+      if (!res.ok) { Toast.error('No photo', 'This photo was deleted or is unavailable.'); return; }
+      const url = URL.createObjectURL(await res.blob());
+      Modal.show(`
+        <h3 style="margin-bottom:10px">Scan photo</h3>
+        <img src="${url}" alt="Photo taken by the terminal at the scan" style="max-width:100%;border-radius:8px;display:block;margin:0 auto">
+        <p class="text-xs text-muted" style="margin-top:8px">Viewing is recorded in the audit log.</p>
+        <div style="display:flex;justify-content:flex-end;margin-top:10px">
+          <button class="btn btn-secondary btn-sm" onclick="Modal.hide()">Close</button></div>`);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (_) { Toast.error('No photo', 'Could not load the photo.'); }
+  },
+
+  // ── Reconciliation report ────────────────────────────────
+
+  async showReport(id, from = '', to = '') {
+    this._tab = 'device-' + id;
+    const d  = this._devices.find(x => x.id === id);
+    const el = document.getElementById('dev-body');
+    el.innerHTML = '<div class="loading-state"><div class="spinner"></div></div>';
+    const q = new URLSearchParams(Object.entries({ from, to }).filter(([, v]) => v)).toString();
+    const r = await API.get(`/devices/${id}/reconciliation${q ? '?' + q : ''}`);
+    if (!r?.success) { el.innerHTML = '<p class="text-muted">Failed to load the report.</p>'; return; }
+    const x = r.data;
+    const rows = x.days.map(day => `<tr>
+      <td class="text-sm">${Utils.esc(Utils.formatDate ? Utils.formatDate(day.date) : day.date)}</td>
+      <td>${day.received}</td><td>${day.applied}</td><td>${day.breaks}</td><td>${day.repeats}</td>
+      <td>${day.on_leave}</td><td>${day.ignored}</td>
+      <td>${day.needs_review ? `<span class="badge badge-warning">${day.needs_review}</span>` : 0}</td></tr>`).join('');
+    const gaps = x.missing_count
+      ? `<div class="card" style="border-left:4px solid var(--warning);margin-top:14px"><div class="card-body">
+           <strong>${x.missing_count} scan(s) never reached the server</strong>
+           <div class="text-sm text-muted" style="margin:4px 0 8px">${Utils.esc(x.note)}</div>
+           <div class="text-sm">Missing serial numbers: ${x.missing.map(g => g.from === g.to ? g.from : `${g.from}–${g.to}`).join(', ')}</div>
+         </div></div>`
+      : `<p class="text-sm text-muted" style="margin-top:12px">✓ No gaps in the terminal's scan numbers — every scan it recorded in this period arrived.</p>`;
+    el.innerHTML = `
+      <button class="btn btn-ghost btn-sm" style="margin-bottom:8px" onclick="DevicesModule.switchTab('devices')">← All terminals</button>
+      <h4 style="margin:0 0 10px">${Utils.esc(d?.name || 'Terminal')} — scan report</h4>
+      <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:12px">
+        <div><label class="form-label text-xs">From</label><input type="date" class="form-control" id="dev-rep-from" value="${x.from}"></div>
+        <div><label class="form-label text-xs">To</label><input type="date" class="form-control" id="dev-rep-to" value="${x.to}"></div>
+        <button class="btn btn-secondary btn-sm" onclick="DevicesModule.showReport(${id}, document.getElementById('dev-rep-from').value, document.getElementById('dev-rep-to').value)">Show</button>
+      </div>
+      ${rows ? `<div class="table-wrapper"><table class="table">
+        <thead><tr><th>Day</th><th>Received</th><th>Clock in/out</th><th>Breaks</th><th>Repeats</th><th>On leave</th><th>Ignored</th><th>Needs review</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>` : '<p class="text-muted">No scans in this period.</p>'}
+      ${gaps}`;
   },
 
   async reprocess(eventId) {
@@ -216,6 +272,16 @@ const DevicesModule = {
           <div class="form-group"><label class="form-label">Apply delayed scans up to (days old)</label>
             <input type="number" class="form-control" id="dev-age" min="1" max="90" value="${d?.max_event_age_days ?? 7}"></div>
         </details>
+        <details style="margin-bottom:14px"><summary class="text-sm" style="cursor:pointer">Network &amp; privacy</summary>
+          <div class="form-group" style="margin-top:10px"><label class="form-label">Only accept scans from these networks</label>
+            <input class="form-control" id="dev-ips" value="${Utils.esc((d?.allowed_ips || '').replace(/,/g, ', '))}" placeholder="Leave empty to accept from anywhere">
+            <small class="text-muted">The office's public IP, e.g. 41.66.10.25, or a range like 41.66.10.0/24. Separate several with commas.</small></div>
+          <div class="form-group"><label style="display:flex;gap:8px;align-items:center;cursor:pointer">
+            <input type="checkbox" id="dev-snap" ${+d?.store_snapshots ? 'checked' : ''}> Keep the photo the terminal takes at each scan</label>
+            <small class="text-muted">Off by default. Face photos are personal data — only turn this on if you need evidence for disputes.</small></div>
+          <div class="form-group"><label class="form-label">Delete photos after (days)</label>
+            <input type="number" class="form-control" id="dev-retention" min="1" max="365" value="${d?.snapshot_retention_days ?? 30}"></div>
+        </details>
         <div style="display:flex;gap:8px;justify-content:flex-end">
           <button type="button" class="btn btn-secondary btn-sm" onclick="Modal.hide()">Cancel</button>
           <button type="submit" class="btn btn-primary btn-sm">${d ? 'Save' : 'Create'}</button>
@@ -232,6 +298,9 @@ const DevicesModule = {
       debounce_minutes:   +document.getElementById('dev-debounce').value,
       accepted_minors:    document.getElementById('dev-minors').value.trim(),
       max_event_age_days: +document.getElementById('dev-age').value,
+      allowed_ips:        document.getElementById('dev-ips').value.trim(),
+      store_snapshots:    document.getElementById('dev-snap').checked,
+      snapshot_retention_days: +document.getElementById('dev-retention').value,
     };
     const r = id ? await API.put(`/devices/${id}`, body) : await API.post('/devices', body);
     if (!r?.success) return;
