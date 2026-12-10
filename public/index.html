@@ -205,7 +205,7 @@
             </div>
             <h2 style="font-size:1.2rem;font-weight:700;margin-bottom:6px;text-align:center">Forgot Password</h2>
             <p class="text-muted text-sm" style="margin-bottom:24px;text-align:center">
-              Enter your email address and we'll send you a temporary password.
+              Enter your email address and we'll send you a link to choose a new password.
             </p>
             <form id="forgot-email-form" onsubmit="AuthModule.handleForgotPassword(event)">
               <div class="form-group">
@@ -217,7 +217,7 @@
                 </div>
               </div>
               <button type="submit" id="forgot-btn" class="btn btn-primary btn-block btn-lg">
-                <span id="forgot-btn-text">Send Temporary Password</span>
+                <span id="forgot-btn-text">Send Reset Link</span>
                 <div id="forgot-spinner" class="spinner spinner-sm hidden"></div>
               </button>
             </form>
@@ -231,8 +231,8 @@
             </div>
             <h2 style="font-size:1.2rem;font-weight:700;margin-bottom:8px">Check Your Email</h2>
             <p class="text-muted text-sm" style="margin-bottom:24px">
-              A temporary password has been sent to <strong id="forgot-sent-to"></strong>.
-              Use it to log in, then change your password.
+              If an account exists for <strong id="forgot-sent-to"></strong>, we've emailed it a
+              reset link. Open it within 1 hour to choose a new password.
             </p>
           </div>
 
@@ -557,7 +557,7 @@
 <script src="/Attendance/public/assets/js/api.js?v=16" defer></script>
 <script src="/Attendance/public/assets/js/map-picker.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/modules/super-admin.js?v=9" defer></script>
-<script src="/Attendance/public/assets/js/auth.js?v=9" defer></script>
+<script src="/Attendance/public/assets/js/auth.js?v=10" defer></script>
 <script src="/Attendance/public/assets/js/idle-timeout.js?v=1" defer></script>
 <script src="/Attendance/public/assets/js/face-recognition.js?v=31" defer></script>
 <script src="/Attendance/public/assets/js/modal.js?v=1" defer></script>

@@ -147,7 +147,7 @@ const AuthModule = (() => {
       Toast.error('Error', err?.message || 'Something went wrong. Please try again.');
       btn.disabled = false;
       spinner.classList.add('hidden');
-      btnText.textContent = 'Send Temporary Password';
+      btnText.textContent = 'Send Reset Link';
     }
   }
 
@@ -163,7 +163,7 @@ const AuthModule = (() => {
     const spinner = document.getElementById('forgot-spinner');
     if (spinner) spinner.classList.add('hidden');
     const btnText = document.getElementById('forgot-btn-text');
-    if (btnText) btnText.textContent = 'Send Temporary Password';
+    if (btnText) btnText.textContent = 'Send Reset Link';
     setTimeout(() => safeIcons(), 50);
   }
 
