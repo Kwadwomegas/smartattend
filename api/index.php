@@ -116,6 +116,7 @@ $routes = [
     'POST /attendance/check-out'  => [AttendanceController::class, 'checkOut'],
     'POST /attendance/break/start' => [AttendanceController::class, 'breakStart'],
     'POST /attendance/break/end'   => [AttendanceController::class, 'breakEnd'],
+    'GET /attendance/break/window' => [AttendanceController::class, 'breakWindow'],
     'POST /attendance/face-fail'  => [AttendanceController::class, 'logFaceFail'],
     'GET  /attendance'            => [AttendanceController::class, 'index'],
     'GET  /attendance/today'      => [AttendanceController::class, 'todaySummary'],

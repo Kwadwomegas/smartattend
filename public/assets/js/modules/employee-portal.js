@@ -314,8 +314,18 @@ const EmployeePortal = (() => {
 
   let _yesterdayLog = null;
 
+  // Org break window for the button label (null = any time). Fetched once;
+  // the server enforces it whatever this says.
+  let _breakWindow;   // undefined = not loaded yet
+  async function _loadBreakWindow() {
+    if (_breakWindow !== undefined) return;
+    const r = await API.get('/attendance/break/window').catch(() => null);
+    _breakWindow = r?.success ? (r.data || null) : null;
+  }
+
   async function _loadTodayLog() {
     if (!_employee?.id) { _todayLog = null; _yesterdayLog = null; return; }
+    await _loadBreakWindow();
     const today     = new Date().toISOString().slice(0, 10);
     const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
     const [todayRes, yestRes] = await Promise.all([
@@ -499,7 +509,9 @@ const EmployeePortal = (() => {
           </div>
         </button>
         <button class="ep-break-link" onclick="EmployeePortal.startBreak()">
-          <i data-lucide="coffee" style="width:14px;height:14px"></i> Take a break (optional)</button>`;
+          <i data-lucide="coffee" style="width:14px;height:14px"></i> Take a break ${_breakWindow
+            ? '(' + Utils.esc(_breakWindow.start) + '–' + Utils.esc(_breakWindow.end) + ')'
+            : '(optional)'}</button>`;
     } else {
       const hrs   = parseFloat(_todayLog.work_hours || _todayLog.working_hours || 0).toFixed(1);
       const brkDone = +_todayLog.break_minutes || 0;
@@ -1985,7 +1997,9 @@ const EmployeePortal = (() => {
     const btn = document.querySelector(btnSel);
     if (btn) { btn.disabled = true; const _lbl0 = btn.querySelector('.ep-action-label'); if (_lbl0) _lbl0.textContent = busyLabel; }
 
-    Toast.info('Getting location…', 'Please allow GPS access');
+    const busyTitle = isIn ? 'Clocking you in…' : 'Clocking you out…';
+    Busy.show(busyTitle, 'Getting your location — allow GPS if asked');
+    try {
     let coords = null;
     let locationAccuracy = null;
     try {
@@ -2008,11 +2022,13 @@ const EmployeePortal = (() => {
     let locationAddress = null;
     const isFieldWorker = !!(_employee.is_field_worker);
 
+    Busy.step('Checking your address…');
     try {
       locationAddress = await _reverseGeocode(coords.lat, coords.lng);
     } catch (_) { /* non-critical — coordinates are still captured */ }
 
     if (isFieldWorker) {
+      Busy.hide();   // the confirm dialog needs the screen
       const confirmed = await _showLocationConfirm(coords, locationAddress, locationAccuracy, type);
       if (!confirmed) {
         if (btn) { btn.disabled = false; const _lbl2 = btn.querySelector('.ep-action-label'); if (_lbl2) _lbl2.textContent = idleLabel; }
@@ -2034,7 +2050,9 @@ const EmployeePortal = (() => {
     if (locationAddress)  payload.location_address  = locationAddress;
     if (locationAccuracy) payload.location_accuracy = locationAccuracy;
 
+    Busy.show(busyTitle, 'Verifying your face and location…');
     const data = await API.post(endpoint, payload);
+    Busy.hide();
 
     if (data?.success) {
       if (isIn) {
@@ -2056,6 +2074,9 @@ const EmployeePortal = (() => {
       if (data?.code === 'EARLY_CHECKOUT_NOT_ALLOWED') {
         _promptEarlyCheckout(data.message);
       }
+    }
+    } finally {
+      Busy.hide();   // never leave the overlay up, whatever path we exit by
     }
   }
 
@@ -2293,7 +2314,8 @@ const EmployeePortal = (() => {
       face = fr;
     }
 
-    Toast.info('Getting location…', 'Please allow GPS access');
+    Busy.show('Confirming your presence…', 'Getting your location — allow GPS if asked');
+    try {
     let pos = null;
     try {
       pos = await new Promise((res, rej) =>
@@ -2302,7 +2324,9 @@ const EmployeePortal = (() => {
     } catch (_) {}
     if (!pos) { Toast.error('Location required', 'GPS is required to verify presence.'); return; }
 
+    Busy.step('Checking your address…');
     const address = await _reverseGeocode(pos.coords.latitude, pos.coords.longitude).catch(() => null);
+    Busy.step(face ? 'Verifying your face and location…' : 'Verifying your location…');
     const res = await API.post(`/presence/${check.id}/respond`, {
       latitude:         pos.coords.latitude,
       longitude:        pos.coords.longitude,
@@ -2315,6 +2339,9 @@ const EmployeePortal = (() => {
     if (res?.success) {
       if (res.data.status === 'passed') Toast.success('Verified', 'Presence confirmed — thank you.');
       else Toast.warning('Recorded', 'Response recorded (' + String(res.data.status).replace(/_/g, ' ') + ').');
+    }
+    } finally {
+      Busy.hide();   // never leave the overlay up, whatever path we exit by
     }
   }
 

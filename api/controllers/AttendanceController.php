@@ -539,6 +539,14 @@ class AttendanceController {
     public static function breakStart(): void { self::breakAction('start'); }
     public static function breakEnd(): void   { self::breakAction('end'); }
 
+    // GET /attendance/break/window → {start:'HH:MM', end:'HH:MM'} or null (no restriction).
+    // Display only; BreakService::start() enforces it.
+    public static function breakWindow(): void {
+        AuthMiddleware::requireAny();
+        $w = BreakService::window(AuthMiddleware::orgId());
+        Response::success($w ? ['start' => $w[0], 'end' => $w[1]] : null);
+    }
+
     private static function breakAction(string $action): void {
         AuthMiddleware::requireAny();
         $orgId = AuthMiddleware::orgId();

@@ -289,6 +289,43 @@ const Toast = {
 
 
 /* ============================================================
+   Busy overlay — a blocking "please wait" card for multi-step
+   actions (clock in/out: GPS → address → server face + geofence
+   check). Built from the existing .modal-overlay/.modal/.spinner
+   styles. Sits below toasts (9999) so errors stay visible, and
+   blocks clicks so the action can't be fired twice.
+   Usage: Busy.show(title, step); Busy.step(text); Busy.hide();
+============================================================ */
+const Busy = {
+  _el: null,
+  show(title, step = '') {
+    if (!this._el) {
+      const el = document.createElement('div');
+      el.className = 'modal-overlay';
+      el.style.zIndex = '9000';
+      el.innerHTML = `
+        <div class="modal modal-sm" role="status" aria-live="polite" style="text-align:center;padding:32px 24px">
+          <div class="spinner" style="margin:0 auto 16px"></div>
+          <div class="busy-title" style="font-weight:600;font-size:1.05rem"></div>
+          <div class="busy-step" style="color:var(--text-muted);font-size:0.875rem;margin-top:6px"></div>
+        </div>`;
+      document.body.appendChild(el);
+      this._el = el;
+    }
+    this._el.querySelector('.busy-title').textContent = title;
+    this.step(step);
+    this._el.classList.add('open');
+  },
+  step(text) {
+    if (this._el) this._el.querySelector('.busy-step').textContent = text || '';
+  },
+  hide() {
+    if (this._el) this._el.classList.remove('open');
+  },
+};
+
+
+/* ============================================================
    Utility Helpers
 ============================================================ */
 const Utils = {

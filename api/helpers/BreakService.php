@@ -19,6 +19,14 @@ class BreakService {
         if (!empty($log['check_out']))        return 'You have already clocked out';
         if (!empty($log['break_started_at'])) return 'A break is already in progress since ' . substr($log['break_started_at'], 11, 5);
         if (strtotime($at) < strtotime($log['check_in'])) return 'Break cannot start before the clock-in';
+        // Org break window (Settings → Attendance Policy). HR overrides are exempt;
+        // ending a break is never restricted, so nobody gets stuck "on break".
+        if ($source !== 'hr_override' && ($win = self::window((int)$log['organization_id']))) {
+            $hm = substr($at, 11, 5);   // $at is org-local 'Y-m-d H:i:s'
+            if ($hm < $win[0] || $hm >= $win[1]) {
+                return "Breaks are only allowed between {$win[0]} and {$win[1]}";
+            }
+        }
 
         Database::insert('attendance_breaks', [
             'organization_id'   => $log['organization_id'],
@@ -30,6 +38,19 @@ class BreakService {
         ]);
         Database::update('attendance_logs', ['break_started_at' => $at], 'id = ?', [$log['id']]);
         return null;
+    }
+
+    /**
+     * The org's break window as ['HH:MM', 'HH:MM'], or null when none is set
+     * (breaks allowed any time — the original behaviour). Same-day windows only.
+     */
+    public static function window(int $orgId): ?array {
+        $row = Database::fetchOne('SELECT settings FROM organizations WHERE id = ?', [$orgId]);
+        $s   = json_decode($row['settings'] ?? '', true) ?: [];
+        $from = substr(trim((string)($s['break_window_start'] ?? '')), 0, 5);
+        $to   = substr(trim((string)($s['break_window_end']   ?? '')), 0, 5);
+        $ok   = fn($t) => (bool)preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t);
+        return ($ok($from) && $ok($to) && $from < $to) ? [$from, $to] : null;
     }
 
     /** End the open break. Returns [minutes, null] on success or [0, error]. */

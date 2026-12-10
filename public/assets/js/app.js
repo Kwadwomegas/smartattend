@@ -164,7 +164,9 @@ const App = {
       return;
     }
 
-    Toast.info('Getting location…', 'Please allow GPS access');
+    const busyTitle = isClockIn ? 'Clocking you in…' : 'Clocking you out…';
+    Busy.show(busyTitle, 'Getting your location — allow GPS if asked');
+    try {
     let coords = null;
     let locationAccuracy = null;
     try {
@@ -184,6 +186,7 @@ const App = {
     // Field worker location address
     let locationAddress = null;
     if (emp.is_field_worker) {
+      Busy.step('Checking your address…');
       try {
         const geoUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.lat}&lon=${coords.lng}&zoom=18&addressdetails=1`;
         const geoRes = await fetch(geoUrl, {
@@ -212,12 +215,17 @@ const App = {
       if (locationAccuracy) payload.location_accuracy = locationAccuracy;
     }
 
+    Busy.step('Verifying your face and location…');
     const data = await API.post(endpoint, payload);
+    Busy.hide();
 
     if (data?.success) {
       const label = isClockIn ? 'Clocked In! ✅' : 'Clocked Out! 🏁';
       Toast.success(label, data.message || 'Attendance recorded');
       this._refreshAdminClockBtn();
+    }
+    } finally {
+      Busy.hide();   // never leave the overlay up, whatever path we exit by
     }
   },
 
@@ -694,6 +702,8 @@ const App = {
       const s   = org.settings || {};
       const lateThreshold = s.late_threshold || '09:30';
       const closingTime   = s.closing_time   || '17:00';
+      const breakFrom     = s.break_window_start || '';
+      const breakTo       = s.break_window_end   || '';
       content.innerHTML = `
         <div class="card" style="max-width:640px">
           <div class="card-header"><span class="card-title">Organization Settings</span></div>
@@ -766,6 +776,23 @@ const App = {
                   </div>
                 </div>
               </div>
+              <div class="form-group">
+                <label class="form-label">
+                  Break Window
+                  <span class="form-hint" style="display:inline;margin-left:6px;font-weight:400">
+                    — when staff may start a break
+                  </span>
+                </label>
+                <div class="flex items-center gap-2">
+                  <input type="time" id="org-break-from" class="form-control" value="${breakFrom}" style="max-width:160px">
+                  <span class="text-muted text-sm">to</span>
+                  <input type="time" id="org-break-to" class="form-control" value="${breakTo}" style="max-width:160px">
+                </div>
+                <div class="form-hint">
+                  Staff can only start a break inside this window, in the app or at a face terminal.
+                  Ending a break is always allowed. Leave both empty to allow breaks at any time.
+                </div>
+              </div>
             </div>
 
             <!-- Leave Policy -->
@@ -828,6 +855,11 @@ const App = {
   async saveOrgSettings() {
     const lateVal    = document.getElementById('org-late-threshold')?.value || '09:30';
     const closingVal = document.getElementById('org-closing-time')?.value   || '17:00';
+    const breakFrom  = document.getElementById('org-break-from')?.value || '';
+    const breakTo    = document.getElementById('org-break-to')?.value   || '';
+    if ((breakFrom || breakTo) && !(breakFrom && breakTo && breakFrom < breakTo)) {
+      return Toast.error('Break window', 'Set both a start and an end time, with the end after the start — or clear both.');
+    }
     const body = {
       name:     document.getElementById('org-name').value,
       phone:    document.getElementById('org-phone').value,
@@ -837,6 +869,8 @@ const App = {
       settings: {
         late_threshold: lateVal,
         closing_time:   closingVal,
+        break_window_start: breakFrom,
+        break_window_end:   breakTo,
         default_annual_leave:    parseInt(document.getElementById('org-lv-annual')?.value)    || 21,
         default_sick_leave:      parseInt(document.getElementById('org-lv-sick')?.value)      || 10,
         default_casual_leave:    parseInt(document.getElementById('org-lv-casual')?.value)    || 7,
