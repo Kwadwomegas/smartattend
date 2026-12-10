@@ -1,6 +1,18 @@
 # Plan: Physical clock-in terminal (Hikvision DS-K1T342MFWX-E1)
 
-**Status:** proposed · **Date:** 2026-12-09
+**Status:** software built, **not yet verified on a real terminal** · **Date:** 2026-12-09 ·
+**Updated:** 2026-12-10
+
+| Phase | Status (2026-12-10) |
+|---|---|
+| 0 — Device verification | **Open.** Needs the physical unit on the LAN. Capture tooling is ready in `tools/device-capture/`. No terminal registered and no events received yet. |
+| 1 — Push ingest (MVP) | **Built** (commit 38a2d32), tested against synthetic fixtures only. |
+| 2 — LAN agent | **Not started.** Only needed if Phase 0 finds no HTTPS push, or for automatic face enrolment. |
+| 3 — Hardening | **Mostly built** (commit c92780b). Door relay rules not done (only relevant if the terminal drives a door). |
+
+Also since the original plan: optional breaks via the terminal's Break Out / Break In keys
+(38a2d32), and an org **break window** that `BreakService::start()` enforces for the Break Out key
+as well as the app (2046783).
 
 ## Goal
 
@@ -212,6 +224,12 @@ do a face pass, a failed pass, a card tap; unplug the network, scan, reconnect. 
 (multipart vs JSON), `minor` codes, HTTPS/domain support, offline re-send behaviour, face capacity.
 Save sample payloads to `tests/fixtures/hikvision/`. **This decides D1.**
 
+> **Status 2026-12-10 — open.** Blocked on having the unit on site. Ready: `tools/device-capture/`
+> (`probe-device.ps1` for the ISAPI queries, `capture.php` as the listening host). Needs the device
+> on the same network as the server and its admin login entered by an operator. When done, replace
+> the synthetic fixtures, fix any field-name / `minor`-code differences in `DeviceEventService`,
+> re-run `tests/device_ingest_test.php`, and set the health-cron wait from what heartbeats show.
+
 **Phase 1 — Push ingest (MVP).** Migration; `AttendanceService` extraction with app-path regression
 checks; `DeviceEventService`; `DeviceController` + routes; `devices.js`; source badges; device-health
 cron; manual enrollment. Exit criteria: a face pass at the terminal shows as a check-in within
@@ -235,9 +253,20 @@ service / systemd) per site: polls `AcsEvent` from `last_serial_no` (no gaps), f
 `POST /agent/events` (HMAC-signed), pulls `GET /agent/jobs` to sync persons + faces from
 `employees.photo`, removes deactivated staff, keeps device time in sync.
 
+> **Status 2026-12-10 — not started**, by design: whether it is needed depends on Phase 0. Note that
+> app face matching moved to server-side ArcFace (8b291ac); the terminal still matches faces on the
+> device, so an agent that syncs faces would push photos, not SmartAttend templates.
+
 **Phase 3 — Hardening.** Snapshot retention policy (off by default; biometric data), per-org IP
 allow-lists, reconciliation report (device event count vs applied), several devices per branch, door
 relay rules if the terminal also controls a door.
+
+> **Status 2026-12-10 — mostly built** (c92780b, migration `2026_12_device_hardening.sql`):
+> per-terminal IP/CIDR allow-list (403 otherwise); optional scan photos, off by default, stored
+> outside the web root with audited HR viewing; nightly purge by retention days
+> (`cron/purge_device_snapshots.php`); reconciliation report with serial-number gap detection;
+> several terminals per branch (tested as a two-terminal in/out day). `tests/device_ingest_test.php`
+> now runs 68 checks. **Not done:** door relay rules — only if the terminal also controls a door.
 
 ## 9. Testing
 
@@ -267,3 +296,6 @@ relay rules if the terminal also controls a door.
 `qrCheckIn()` validates `face_confidence` but delegates to `checkIn()`, which requires
 `face_descriptor` — so every QR kiosk clock-in currently fails with a 422. Worth fixing separately;
 the `AttendanceService` extraction is a natural moment to do it.
+
+> **Resolved** in a8d5abf (QR kiosk validation fixed). `face_descriptor` no longer exists at all
+> since the ArcFace switch (8b291ac): the server matches faces from photos.
