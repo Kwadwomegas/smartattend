@@ -154,7 +154,6 @@ const FaceRecognition = (() => {
       await Promise.all([
         loadNet(faceapi.nets.tinyFaceDetector),    // 189 KB
         loadNet(faceapi.nets.faceLandmark68Net),    // 349 KB
-        loadNet(faceapi.nets.faceRecognitionNet),   // 6.1 MB
       ]);
       _modelsLoaded = true;
       _detectOpts = new faceapi.TinyFaceDetectorOptions({
@@ -251,12 +250,17 @@ const FaceRecognition = (() => {
     return { distance, match, confidence, similarity };
   }
 
+  // Photos go to the server for recognition — cap the size (long side 960 px)
+  // so three of them upload quickly on mobile data; a face stays well above
+  // the ~100 px the server's model needs.
   function _snapshot(video) {
+    const w = video.videoWidth || 640, h = video.videoHeight || 480;
+    const s = Math.min(1, 960 / Math.max(w, h));
     const c = document.createElement('canvas');
-    c.width  = video.videoWidth  || 640;
-    c.height = video.videoHeight || 480;
-    c.getContext('2d').drawImage(video, 0, 0);
-    return c.toDataURL('image/jpeg', 0.88);
+    c.width  = Math.round(w * s);
+    c.height = Math.round(h * s);
+    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85);
   }
 
   // Reusable canvas for brightness checks (avoids GC pressure from creating per frame)
@@ -639,35 +643,30 @@ const FaceRecognition = (() => {
           capBtn.onclick = async () => {
             detecting = false;
             capBtn.disabled = true;
+            // Capture several photos with a face in view. The SERVER turns them
+            // into the face template (ArcFace) — nothing is computed here.
             const samples = [];
-            let bestSnap = null, bestScore = -1;
+            let bestIdx = 0, bestScore = -1;
 
             for (let i = 0; i < REGISTRATION_SAMPLES * 3 && samples.length < REGISTRATION_SAMPLES; i++) {
               status.textContent = `📸 Capturing ${samples.length + 1}/${REGISTRATION_SAMPLES}…`;
               status.style.background = 'rgba(79,108,247,0.88)';
-              const d = await faceapi.detectSingleFace(video, _detectOpts)
-                .withFaceLandmarks().withFaceDescriptor();
+              const d = await faceapi.detectSingleFace(video, _detectOpts);
               if (d) {
-                samples.push(Array.from(d.descriptor));
-                if (d.detection.score > bestScore) {
-                  bestScore = d.detection.score;
-                  bestSnap = _snapshot(video);
-                }
+                if (d.score > bestScore) { bestScore = d.score; bestIdx = samples.length; }
+                samples.push(_snapshot(video));
               }
               await new Promise(r => setTimeout(r, 350));
             }
 
             if (samples.length < 3) {
-              Toast.warning('Capture Failed', 'Not enough samples. Ensure good lighting and try again.');
+              Toast.warning('Capture Failed', 'Not enough clear photos. Ensure good lighting and try again.');
               detecting = true; capBtn.disabled = false; loop();
               return;
             }
 
-            if (samples.length < REGISTRATION_SAMPLES) {
-              console.warn(`[FR-Reg] Only ${samples.length}/${REGISTRATION_SAMPLES} samples — template may be less robust`);
-            }
-
-            captured = { photo: bestSnap || _snapshot(video), descriptor: _averageDescriptors(samples) };
+            const photo = samples[bestIdx];
+            captured = { photo, frames: samples.filter((_, i) => i !== bestIdx) };
             prevImg.src = captured.photo;
             camWrap.style.display  = 'none';
             prevWrap.style.display = 'block';
@@ -675,8 +674,8 @@ const FaceRecognition = (() => {
             retBtn.style.display   = '';
             cfmBtn.style.display   = '';
             status.textContent = samples.length >= REGISTRATION_SAMPLES
-              ? `✓ ${samples.length}-sample template ready — confirm or retake`
-              : `⚠ Only ${samples.length} samples — consider retaking for better accuracy`;
+              ? `✓ ${samples.length} photos ready — confirm or retake`
+              : `⚠ Only ${samples.length} photos — consider retaking for better accuracy`;
             status.style.background = samples.length >= REGISTRATION_SAMPLES
               ? 'rgba(34,197,94,0.85)' : 'rgba(245,158,11,0.85)';
           };
@@ -705,14 +704,14 @@ const FaceRecognition = (() => {
 
   /* ================================================================
      VERIFICATION MODAL
-     Returns { matched, confidence, similarity, distance, photo }
+     Returns { matched: true, photo, frames } (server decides identity)
      or { matched: false, reason } or null
   ================================================================ */
-  function openVerification(storedDescriptor, title = 'Face Verification') {
-    if (!Array.isArray(storedDescriptor) || storedDescriptor.length !== 128) {
-      Toast.error('Invalid face data', 'Stored descriptor is corrupt. Ask HR to re-register.');
-      return Promise.resolve(null);
-    }
+  // Returns { matched: true, photo, frames } once a live, well-placed face was
+  // captured — 'matched' means ready to send; the SERVER decides who it is.
+  function openVerification(title = 'Face Verification') {
+    // Older callers passed the stored template first; it is no longer used.
+    if (typeof title !== 'string') title = (typeof arguments[1] === 'string' && arguments[1]) || 'Face Verification';
 
     return new Promise((resolve) => {
       const modal = _buildModal();
@@ -807,13 +806,11 @@ const FaceRecognition = (() => {
 
           frameCount++;
 
-          // Detect face
-          const det = await faceapi.detectSingleFace(video, _detectOpts)
-            .withFaceLandmarks().withFaceDescriptor();
+          // Find the face (position + liveness only — WHO it is, is decided by the server)
+          const det = await faceapi.detectSingleFace(video, _detectOpts).withFaceLandmarks();
 
           ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-          // No face
           if (!det) {
             consecutive = 0;
             noFace++;
@@ -830,78 +827,35 @@ const FaceRecognition = (() => {
           noFace = 0;
           faceFrames++;
           const { x, y, width, height } = det.detection.box;
-
-          // Position guidance
           const guide = _getFaceGuidance(det.detection.box, video);
 
-          // Liveness: motion tracking (runs every frame)
-          if (!liveOk) {
-            liveOk = _checkMotion(det.landmarks, noseHist, MOTION_STD_THRESHOLD, MOTION_WINDOW);
-          }
-          // Grace fallback — reached sooner on mobile (8 frames ≈ 3 s at 400 ms/frame)
-          if (!liveOk && faceFrames >= LIVENESS_GRACE_FRAMES) {
-            liveOk = true;
-          }
-          // Blink liveness — independent of the motion grace fallback above, so
-          // it can never be waived by slow hardware. A still photo or looped
-          // video rarely produces a natural blink on demand.
-          const blinked = _checkBlink(det.landmarks, blinkState);
+          // Liveness: natural head movement across frames.
+          if (!liveOk) liveOk = _checkMotion(det.landmarks, noseHist, MOTION_STD_THRESHOLD, MOTION_WINDOW);
+          if (!liveOk && faceFrames >= LIVENESS_GRACE_FRAMES) liveOk = true;
 
-          // Compare
-          const r = _compare(Array.from(det.descriptor), storedDescriptor);
-
-          // Debug logging (localhost only)
-          if (DEBUG && frameCount % 3 === 0) {
-            console.log(`[FR] f=${frameCount} dist=${r.distance.toFixed(3)} match=${r.match} conf=${r.confidence}% sim=${r.similarity.toFixed(3)} live=${liveOk} streak=${consecutive}`);
-          }
-
-          // Draw box
-          ctx.strokeStyle = r.match ? '#22c55e' : (r.distance < 0.75 ? '#f97316' : '#ef4444');
-          ctx.lineWidth = r.match ? 4 : 3;
+          ctx.strokeStyle = guide ? '#f97316' : '#22c55e';
+          ctx.lineWidth = 3;
           ctx.strokeRect(x, y, width, height);
 
-          if (!r.match) {
+          if (guide) {
             consecutive = 0;
-            noMatch++;
-            oval.style.borderColor = 'rgba(255,255,255,0.55)';
-            oval.style.boxShadow   = '0 0 0 9999px rgba(0,0,0,0.3)';
-
-            // Hard-fail after NO_MATCH_HARD_FAIL consecutive non-matching frames (20, was 10)
-            if (noMatch >= NO_MATCH_HARD_FAIL) {
-              hardFail('🚫', 'Face Not Recognized',
-                'Face does not match the registered profile. Ensure good lighting, hold the phone upright, and tap Try Again.',
-                'no_match');
-              return;
-            }
-
-            status.textContent = guide
-              || (noMatch <= 6 ? '✓ Face detected — verifying…'
-                  : `Verifying… ${r.confidence}% — hold still`);
-            status.style.background = noMatch <= 6 ? 'rgba(0,0,0,0.65)' : 'rgba(239,68,68,0.80)';
+            oval.style.borderColor = 'rgba(245,158,11,0.8)';
+            status.textContent = guide;
+            status.style.background = 'rgba(245,158,11,0.85)';
             if (scanning) setTimeout(scan, 350);
             return;
           }
 
-          // MATCH
-          noMatch = 0;
           consecutive++;
           oval.style.borderColor = 'rgba(34,197,94,1)';
           oval.style.boxShadow   =
             `0 0 0 9999px rgba(0,0,0,0.3), 0 0 ${Math.min(consecutive * 12, 36)}px rgba(34,197,94,0.7)`;
-
           if (consecutive < REQUIRED_CONSECUTIVE) {
-            status.textContent = guide || `✓ Face recognized — confirming… (${consecutive}/${REQUIRED_CONSECUTIVE})`;
+            status.textContent = `✓ Face found — hold still… (${consecutive}/${REQUIRED_CONSECUTIVE})`;
             status.style.background = 'rgba(79,108,247,0.90)';
             if (scanning) setTimeout(scan, 350);
             return;
           }
-
-          // Liveness gate
-          // NOTE: blink (EAR) is computed above for diagnostics but is NOT a hard
-          // requirement — the lightweight 68-landmark model isn't precise enough
-          // around the eyes on typical mobile selfie video to detect a blink
-          // reliably, and requiring it left real users stuck indefinitely.
-          if (DEBUG && frameCount % 10 === 0) console.log('[FR] blink observed this session:', blinked);
           if (!liveOk) {
             status.textContent = 'Almost there — move your head slightly…';
             status.style.background = 'rgba(79,108,247,0.90)';
@@ -909,23 +863,19 @@ const FaceRecognition = (() => {
             return;
           }
 
-          // ✅ SUCCESS
+          // ✅ Capture three photos a moment apart; the server checks all of them.
+          scanning = false;
+          clearTimeout(timer);
+          status.textContent = '📸 Capturing…';
+          const shots = [_snapshot(video)];
+          for (let i = 0; i < 2; i++) {
+            await new Promise(r => setTimeout(r, 250));
+            shots.push(_snapshot(video));
+          }
           oval.style.boxShadow = '0 0 0 9999px rgba(0,0,0,0.3), 0 0 40px rgba(34,197,94,1)';
-          status.textContent = `✓ Identity confirmed — ${r.confidence}% match`;
+          status.textContent = '✓ Captured — checking your face…';
           status.style.background = 'rgba(34,197,94,0.95)';
-
-          const photo = _snapshot(video);
-          setTimeout(() => done({
-            matched:    true,
-            confidence: r.confidence,
-            similarity: r.similarity,
-            distance:   r.distance,
-            photo,
-            // Sent to the server alongside face_confidence so it can re-run the
-            // match itself (FaceMatcher::verify) instead of trusting a client
-            // -reported number — see server-side notes in AttendanceController.
-            descriptor: Array.from(det.descriptor),
-          }), 500);
+          setTimeout(() => done({ matched: true, photo: shots[0], frames: shots.slice(1) }), 300);
 
         } catch (err) {
           console.error('[FR] scan error:', err);

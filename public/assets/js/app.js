@@ -117,15 +117,16 @@ const App = {
 
     // Always fetch the descriptor live — do NOT rely on the cached user.employee.face_registered
     // flag which was set at login and won't reflect registrations done in the same session.
-    if (!emp._faceDescriptor) {
+    // (Only asks whether a face is registered — recognition itself runs on the server.)
+    if (!emp._faceRegistered) {
       const descRes = await API.get(`/employees/${emp.id}/face-descriptor`);
-      if (!descRes?.success || !descRes.data?.descriptor) {
+      if (!descRes?.success || !descRes.data?.registered) {
         return Toast.error(
           'Face Not Registered',
-          'No facial profile found. Please complete face registration before clocking in.'
+          descRes?.message || 'No facial profile found. Please ask HR to register your face before clocking in.'
         );
       }
-      emp._faceDescriptor = descRes.data.descriptor;
+      emp._faceRegistered = true;
     }
 
     // Determine action
@@ -138,7 +139,7 @@ const App = {
     const endpoint  = isClockIn ? '/attendance/check-in' : '/attendance/check-out';
     const title     = isClockIn ? 'Clock In — Face Scan' : 'Clock Out — Face Scan';
 
-    const faceResult = await FaceRecognition.openVerification(emp._faceDescriptor, title);
+    const faceResult = await FaceRecognition.openVerification(title);
     if (!faceResult) return;
 
     if (!faceResult.matched) {
@@ -158,7 +159,7 @@ const App = {
       // Clear cached descriptor so next attempt re-fetches from DB
       // (handles HR re-registration while user is still logged in)
       if (reason === 'no_match' || reason === 'timeout') {
-        emp._faceDescriptor = null;
+        emp._faceRegistered = false;
       }
       return;
     }
@@ -202,12 +203,9 @@ const App = {
       employee_id:     emp.id,
       latitude:        coords.lat,
       longitude:       coords.lng,
+      // The server recognises the face in these photos itself (ArcFace).
       face_photo:      faceResult.photo,
-      // face_confidence is display-only now — the server recomputes the match
-      // itself from face_descriptor (see FaceMatcher::verify) and never trusts
-      // a client-reported number.
-      face_confidence: parseFloat((faceResult.similarity ?? 0).toFixed(6)),
-      face_descriptor: faceResult.descriptor,
+      face_frames:     faceResult.frames || [],
     };
     if (emp.is_field_worker) {
       if (locationAddress) payload.location_address = locationAddress;

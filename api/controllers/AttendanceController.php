@@ -46,6 +46,8 @@ class AttendanceController {
         $hrOverrideRoles = ['hr_manager', 'org_admin', 'super_admin'];
         $isManualOverride = !empty($body['is_manual_override'])
             && in_array(AuthMiddleware::role(), $hrOverrideRoles, true);
+        // A face scan only ever clocks in the person holding the phone — even for HR roles.
+        if (!$isManualOverride) self::requireOwnRecord($orgId, $body);
 
         // SECURITY: every non-override clock-in MUST carry a real biometric match
         // score from the client face-recognition engine. There is no "photo only"
@@ -53,18 +55,15 @@ class AttendanceController {
         // at or above FACE_CONFIDENCE_THRESHOLD. (HR manual override is a separate,
         // role-restricted, fully-audited path.)
         //
-        // face_confidence alone is NEVER trusted — it's a client-computed number
-        // and a caller could call this endpoint directly with any value. The raw
-        // face_descriptor is required too, and the server re-runs the match
-        // itself (FaceMatcher::verify) against the stored template; that result,
-        // not the client's, decides whether the clock-in is accepted.
+        // Nothing the client says about the face is trusted: it sends the photo
+        // (plus up to 2 extra frames, face_frames) and the SERVER finds and
+        // recognises the face itself (FaceMatcher::assess → ArcFace).
         $faceRequired = $isManualOverride ? '' : 'required';
         $v = Validator::make($body, [
             'employee_id'    => 'required|numeric',
             'latitude'       => 'required|numeric',
             'longitude'      => 'required|numeric',
             'face_photo'     => $faceRequired,
-            'face_descriptor'=> $faceRequired,
         ]);
         if ($v->fails()) Response::error('Validation failed', 422, $v->errors());
 
@@ -209,18 +208,9 @@ class AttendanceController {
             // stored descriptor — never taken from a client-reported number.
             // The browser also runs its own comparison for responsive UI, but a
             // direct API call could otherwise fabricate any face_confidence value.
-            $match = FaceMatcher::verify($empId, $orgId, $body['face_descriptor'] ?? null);
-            if (!$match['ok']) {
-                Response::error($match['error'], 422);
-            }
-            $confidence = $match['similarity'];
-            if ($confidence < FACE_CONFIDENCE_THRESHOLD) {
-                Response::error(
-                    'Face verification failed — similarity too low (' .
-                    round($confidence * 100) . '%). Please try again in good lighting.',
-                    400
-                );
-            }
+            // FaceMatcher::assess adds replay, wrong-person and server photo checks.
+            $faceCheck  = self::faceGate($empId, $orgId, $body, $employee, $viaQr ? 'qr' : 'check_in');
+            $confidence = $faceCheck['similarity'];
             $photoPath = Upload::savePhoto($body['face_photo'], "checkin_{$empId}_{$today}");
         }
 
@@ -315,6 +305,10 @@ class AttendanceController {
             }
         }
 
+        if (!$isManualOverride) {
+            self::afterFace($orgId, $employee, (int)$logId, $viaQr ? 'qr' : 'check_in', $body, $faceCheck, $today);
+        }
+
         // Schedule randomized mid-shift presence checks (best-effort: never block
         // the clock-in if this fails). Skipped for HR manual overrides since the
         // employee isn't the one operating the app.
@@ -368,17 +362,16 @@ class AttendanceController {
         $hrOverrideRolesEarly = ['hr_manager', 'org_admin', 'super_admin'];
         $isOverrideEarly = !empty($body['is_manual_override'])
             && in_array(AuthMiddleware::role(), $hrOverrideRolesEarly, true);
+        if (!$isOverrideEarly) self::requireOwnRecord($orgId, $body);
 
         // SECURITY: real biometric match score required for every non-override
-        // clock-out (no photo-only bypass). face_descriptor is required — the
-        // server re-verifies the match itself (FaceMatcher::verify) below rather
-        // than trusting a client-reported face_confidence value.
+        // clock-out. The server recognises the face in the photo itself
+        // (FaceMatcher::assess) rather than trusting anything the client reports.
         $v = Validator::make($body, [
             'employee_id'    => 'required|numeric',
             'latitude'       => 'required|numeric',
             'longitude'      => 'required|numeric',
             'face_photo'     => $isOverrideEarly ? '' : 'required',
-            'face_descriptor'=> $isOverrideEarly ? '' : 'required',
         ]);
         if ($v->fails()) Response::error('Validation failed', 422, $v->errors());
 
@@ -442,18 +435,9 @@ class AttendanceController {
         } else {
             // SECURITY: server-computed match, not a client-reported number —
             // see the identical note in checkIn() above.
-            $outMatch = FaceMatcher::verify($empId, $orgId, $body['face_descriptor'] ?? null);
-            if (!$outMatch['ok']) {
-                Response::error($outMatch['error'], 422);
-            }
-            $outConfidence = $outMatch['similarity'];
-            if ($outConfidence < FACE_CONFIDENCE_THRESHOLD) {
-                Response::error(
-                    'Face verification failed — similarity too low (' .
-                    round($outConfidence * 100) . '%). Please try again in good lighting.',
-                    400
-                );
-            }
+            $outEmp   = Database::fetchOne('SELECT id, first_name, last_name FROM employees WHERE id = ?', [$empId]) ?: ['id' => $empId];
+            $outCheck = self::faceGate($empId, $orgId, $body, $outEmp, 'check_out');
+            $outConfidence = $outCheck['similarity'];
         }
 
         // Geofence validation — mirrors check-in logic. Outside the zone is only
@@ -534,6 +518,7 @@ class AttendanceController {
         if ($checkOutAddress !== null)  $checkOutFields['check_out_address']  = $checkOutAddress;
         if ($checkOutAccuracy !== null) $checkOutFields['check_out_accuracy'] = $checkOutAccuracy;
         Database::update('attendance_logs', $checkOutFields, 'id = ?', [$log['id']]);
+        if (!$isManualOverride) self::afterFace($orgId, $outEmp, (int)$log['id'], 'check_out', $body, $outCheck, $today);
 
         // The employee legitimately clocked out → cancel any still-pending
         // presence checks scheduled for the rest of the (now-ended) shift.
@@ -1009,6 +994,101 @@ class AttendanceController {
         }
     }
 
+    // ── Face clock-in anti-fraud ──────────────────────────────
+
+    /** Per-install id the app sends (X-Client-Id); used to spot one phone clocking in several people. */
+    private static function clientId(): ?string {
+        $v = (string)($_SERVER['HTTP_X_CLIENT_ID'] ?? '');
+        return preg_match('/^[A-Za-z0-9-]{8,64}$/', $v) ? $v : null;
+    }
+
+    /**
+     * A face clock-in is always for the person holding the phone. Whatever the
+     * role, a non-override scan may only be recorded on the caller's OWN
+     * employee record — recording someone else needs the audited HR override.
+     */
+    private static function requireOwnRecord(int $orgId, array &$body): void {
+        $self = Database::fetchOne(
+            'SELECT id FROM employees WHERE user_id = ? AND organization_id = ? AND is_active = 1',
+            [AuthMiddleware::userId(), $orgId]
+        );
+        if (!$self) Response::error('Face clock-in is only for your own attendance. Use HR override to record someone else.', 403);
+        if (isset($body['employee_id']) && (int)$body['employee_id'] !== (int)$self['id']) {
+            Response::error('Face clock-in is only for your own attendance. Use HR override to record someone else.', 403);
+        }
+        $body['employee_id'] = $self['id'];
+    }
+
+    /** Runs every face check; refuses the request (and tells HR about cheating) on failure. */
+    private static function faceGate(int $empId, int $orgId, array $body, array $employee, string $kind): array {
+        $a = FaceMatcher::assess($empId, $orgId, FaceMatcher::photosFrom($body));
+        if ($a['ok']) return $a;
+
+        if ($a['fraud']) {
+            $name = trim(($employee['first_name'] ?? '') . ' ' . ($employee['last_name'] ?? ''));
+            $why  = [
+                'FACE_REUSED'         => 'an earlier scan or photo was sent again',
+                'FACE_OTHER_PERSON'   => 'the face belongs to ' . ($a['other']['name'] ?? 'another employee'),
+            ][$a['code']] ?? $a['code'];
+            try {
+                Database::insert('audit_logs', [
+                    'organization_id' => $orgId,
+                    'user_id'         => AuthMiddleware::userId(),
+                    'action'          => 'face_recognition.fraud_suspected',
+                    'model'           => 'employee',
+                    'model_id'        => $empId,
+                    'new_values'      => json_encode(['kind' => $kind, 'code' => $a['code'], 'similarity' => $a['similarity'],
+                                                      'other' => $a['other'] ?? null, 'client_id' => self::clientId()]),
+                    'ip_address'      => $_SERVER['REMOTE_ADDR'] ?? null,
+                    'user_agent'      => substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 255),
+                ]);
+                DeviceEventService::notifyHR($orgId, 'face_fraud_suspected', 'Suspicious face clock-in blocked',
+                    "A " . str_replace('_', '-', $kind) . " for $name was blocked: $why.");
+            } catch (\Throwable $e) {
+                error_log('[Attendance] fraud log failed: ' . $e->getMessage());
+            }
+        }
+        Response::json(['success' => false, 'message' => $a['error'], 'code' => $a['code']], $a['http']);
+        return $a;   // unreachable — Response::json exits
+    }
+
+    /**
+     * After a face clock-in is saved: remember the scan (so it can't be
+     * replayed), store the phone's id, and flag the record when the same phone
+     * clocked in someone else today or the server couldn't check the photo.
+     */
+    private static function afterFace(int $orgId, array $employee, int $logId, string $kind, array $body, array $a, string $today): void {
+        try {
+            $client = self::clientId();
+            FaceMatcher::remember($orgId, (int)$employee['id'], $logId, $kind, $a, $client);
+            $flags = $a['flags'];
+            if ($client) {
+                Database::update('attendance_logs', [$kind === 'check_out' ? 'check_out_client_id' : 'check_in_client_id' => $client], 'id = ?', [$logId]);
+                $others = Database::fetchAll(
+                    "SELECT DISTINCT e.first_name, e.last_name FROM face_verifications fv
+                     JOIN employees e ON e.id = fv.employee_id
+                     WHERE fv.organization_id = ? AND fv.client_id = ? AND fv.employee_id != ? AND DATE(fv.created_at) = ?",
+                    [$orgId, $client, $employee['id'], $today]);
+                if ($others) {
+                    $names = implode(', ', array_map(fn($o) => trim($o['first_name'] . ' ' . $o['last_name']), $others));
+                    $flags[] = "Same phone also clocked in $names today";
+                    DeviceEventService::notifyHR($orgId, 'face_shared_device', 'One phone, several people',
+                        "{$employee['first_name']} {$employee['last_name']} clocked " . ($kind === 'check_out' ? 'out' : 'in') .
+                        " on the same phone that was used today for $names.");
+                }
+            }
+            // Only the important flags go on the record; "no photo"/"not checked" stay in face_verifications.
+            $show = array_values(array_filter($flags, fn($f) => !str_starts_with($f, 'No photo')));
+            if ($show) {
+                $cur = Database::fetchOne('SELECT device_flag_reason FROM attendance_logs WHERE id = ?', [$logId]);
+                $txt = trim(implode('; ', array_filter([$cur['device_flag_reason'] ?? null, implode('; ', $show)])));
+                Database::update('attendance_logs', ['device_flag_reason' => substr($txt, 0, 255)], 'id = ?', [$logId]);
+            }
+        } catch (\Throwable $e) {
+            error_log('[Attendance] afterFace failed: ' . $e->getMessage());
+        }
+    }
+
     private static function notify(int $orgId, int $userId, string $type, string $title, string $msg): void {
         Database::insert('notifications', [
             'uuid'            => Database::uuid(),
@@ -1062,15 +1142,13 @@ class AttendanceController {
         $userId = AuthMiddleware::userId();
         $body   = json_decode(file_get_contents('php://input'), true) ?? [];
 
-        // Same biometric contract as checkIn(): the raw face_descriptor is
-        // required and re-matched server-side by FaceMatcher::verify(). A
-        // client-reported face_confidence is ignored (never trusted).
+        // Same biometric contract as checkIn(): the photo is required and the
+        // server recognises the face itself (FaceMatcher::assess).
         $v = Validator::make($body, [
             'token'          => 'required',
             'latitude'       => 'required|numeric',
             'longitude'      => 'required|numeric',
             'face_photo'     => 'required',
-            'face_descriptor'=> 'required',
         ]);
         if ($v->fails()) Response::error('Validation failed', 422, $v->errors());
 

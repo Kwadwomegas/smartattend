@@ -57,7 +57,6 @@ require_once __DIR__ . '/controllers/SettingsController.php';
 require_once __DIR__ . '/controllers/CorrectionController.php';
 require_once __DIR__ . '/controllers/FieldAttendanceController.php';
 require_once __DIR__ . '/controllers/EarlyCheckoutController.php';
-require_once __DIR__ . '/controllers/PushController.php';
 require_once __DIR__ . '/controllers/PresenceController.php';
 require_once __DIR__ . '/controllers/RewardsController.php';
 require_once __DIR__ . '/controllers/DocumentController.php';
@@ -183,9 +182,6 @@ $routes = [
     'GET    /early-checkout'         => [EarlyCheckoutController::class, 'index'],
     'POST   /early-checkout'         => [EarlyCheckoutController::class, 'store'],
 
-    // Mobile push notification tokens
-    'POST   /push/register'          => [PushController::class, 'register'],
-    'POST   /push/unregister'        => [PushController::class, 'unregister'],
 
     // Presence Integrity (mid-shift verification & monitoring)
     'GET    /presence'               => [PresenceController::class, 'index'],

@@ -1919,20 +1919,21 @@ const EmployeePortal = (() => {
     const endpoint  = isIn ? '/attendance/check-in' : '/attendance/check-out';
     const scanTitle = isIn ? 'Clock In — Face Scan' : 'Clock Out — Face Scan';
 
-    /* ── Fetch descriptor live — cached face_registered flag can be stale ── */
-    if (!_employee._faceDescriptor) {
+    /* ── Check live that a face is registered (cached flag can be stale).
+          Recognition itself runs on the server from the photos. ── */
+    if (!_employee._faceRegistered) {
       const descRes = await API.get(`/employees/${_employee.id}/face-descriptor`);
-      if (!descRes?.success || !descRes.data?.descriptor) {
+      if (!descRes?.success || !descRes.data?.registered) {
         return Toast.error(
           'Face Not Registered',
-          'No facial profile found. Please complete face registration before clocking in.'
+          descRes?.message || 'No facial profile found. Please ask HR to register your face before clocking in.'
         );
       }
-      _employee._faceDescriptor = descRes.data.descriptor;
+      _employee._faceRegistered = true;
     }
 
     /* ── automatic biometric verification ────────────────────── */
-    const faceResult = await FaceRecognition.openVerification(_employee._faceDescriptor, scanTitle);
+    const faceResult = await FaceRecognition.openVerification(scanTitle);
 
     /* ── map reason codes to human-readable messages ────────── */
     const _failMessages = {
@@ -1972,7 +1973,7 @@ const EmployeePortal = (() => {
          This handles the case where HR re-registers the face while the
          employee is still logged in — stale descriptor would keep failing. */
       if (reason === 'no_match' || reason === 'timeout') {
-        _employee._faceDescriptor = null;
+        _employee._faceRegistered = false;
       }
 
       const btn0 = document.querySelector(btnSel);
@@ -2023,12 +2024,9 @@ const EmployeePortal = (() => {
       employee_id: _employee.id,
       latitude:    coords.lat,
       longitude:   coords.lng,
+      // The server recognises the face in these photos itself (ArcFace).
       face_photo:  faceResult.photo,
-      // face_confidence is kept for display/telemetry only — the server
-      // recomputes the match itself from face_descriptor (FaceMatcher::verify)
-      // and never trusts a client-reported number for the accept/reject decision.
-      face_confidence: parseFloat((faceResult.similarity ?? 0).toFixed(6)),
-      face_descriptor: faceResult.descriptor,
+      face_frames: faceResult.frames || [],
       // is_remote is NOT sent — the server determines it from the geofence check
     };
 
@@ -2280,21 +2278,19 @@ const EmployeePortal = (() => {
   }
 
   async function _doPresenceVerify(check, requireFace) {
-    let similarity = null;
-    let descriptor = null;
+    let face = null;
     if (requireFace) {
-      if (!_employee._faceDescriptor) {
+      if (!_employee._faceRegistered) {
         const d = await API.get(`/employees/${_employee.id}/face-descriptor`);
-        if (d?.success && d.data?.descriptor) _employee._faceDescriptor = d.data.descriptor;
+        if (d?.success && d.data?.registered) _employee._faceRegistered = true;
       }
-      if (!_employee._faceDescriptor) {
+      if (!_employee._faceRegistered) {
         return Toast.error('Face not registered', 'No facial profile found. Contact HR.');
       }
-      const fr = await FaceRecognition.openVerification(_employee._faceDescriptor, 'Presence Verification');
+      const fr = await FaceRecognition.openVerification('Presence Verification');
       if (!fr) return;                       // dismissed → re-prompts next poll
-      if (!fr.matched) { Toast.error('Verification failed', 'Face not recognized — please try again.'); return; }
-      similarity = parseFloat((fr.similarity ?? 0).toFixed(6));
-      descriptor = fr.descriptor;
+      if (!fr.matched) { Toast.error('Verification failed', 'Face scan did not complete — please try again.'); return; }
+      face = fr;
     }
 
     Toast.info('Getting location…', 'Please allow GPS access');
@@ -2312,10 +2308,9 @@ const EmployeePortal = (() => {
       longitude:        pos.coords.longitude,
       location_accuracy: pos.coords.accuracy || null,
       location_address: address,
-      // face_confidence kept for display only — server recomputes the match
-      // itself server-side from face_descriptor (FaceMatcher::verify).
-      face_confidence:  similarity,
-      face_descriptor:  descriptor,
+      // The server recognises the face in these photos itself (ArcFace).
+      face_photo:       face?.photo || null,
+      face_frames:      face?.frames || [],
     });
     if (res?.success) {
       if (res.data.status === 'passed') Toast.success('Verified', 'Presence confirmed — thank you.');

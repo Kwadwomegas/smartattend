@@ -45,7 +45,7 @@ class CorsMiddleware {
         header('Vary: Origin');
 
         header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
-        header('Access-Control-Allow-Headers: Authorization, X-Authorization, Content-Type, X-Requested-With, X-Organization-ID');
+        header('Access-Control-Allow-Headers: Authorization, X-Authorization, Content-Type, X-Requested-With, X-Organization-ID, X-Client-Id');
         header('Access-Control-Allow-Credentials: true');
         header('Access-Control-Max-Age: 86400');
 

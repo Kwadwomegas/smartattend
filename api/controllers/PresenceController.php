@@ -87,14 +87,18 @@ class PresenceController {
 
         $policy      = self::policyFor($orgId, $emp, AuthMiddleware::role());
         $requireFace = !empty($policy['require_face']);
-        // SECURITY: same principle as check-in/check-out — the server re-runs
-        // the descriptor comparison itself rather than trusting a client-supplied
-        // face_confidence, which a direct API call could otherwise fabricate.
+        // SECURITY: same as check-in/check-out — never trusts a client-supplied
+        // face_confidence; the server recognises the face from the photo.
         $conf = null;
         if ($requireFace) {
-            $match = FaceMatcher::verify((int)$emp['id'], $orgId, $body['face_descriptor'] ?? null);
-            if (!$match['ok']) Response::error($match['error'], 422);
-            $conf = $match['similarity'];
+            // The server recognises the face in the photo itself (ArcFace).
+            $match = FaceMatcher::assess((int)$emp['id'], $orgId, FaceMatcher::photosFrom($body));
+            if (!$match['ok'] && !in_array($match['code'], ['FACE_NO_MATCH', 'FACE_OTHER_PERSON'], true)) {
+                Response::json(['success' => false, 'message' => $match['error'], 'code' => $match['code']], $match['http']);
+            }
+            // A clear miss / someone else's face is recorded as a failed check (below), not just refused.
+            $conf = $match['ok'] ? $match['similarity'] : min((float)($match['similarity'] ?? 0), FACE_CONFIDENCE_THRESHOLD - 0.01);
+            if ($match['ok']) FaceMatcher::remember($orgId, (int)$emp['id'], null, 'presence', $match, null);
         }
 
         $geo    = AttendanceController::geofenceEvaluate($orgId, $emp['branch_id'] ?? null, $lat, $lng);

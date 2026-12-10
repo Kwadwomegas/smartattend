@@ -1175,7 +1175,7 @@ const EmployeesModule = {
    * Register (or re-register) an employee's face using face recognition.
    * Opens the FaceRecognition registration modal — shows live detection with
    * bounding box, lets HR capture when face is detected.
-   * Sends both the photo (base64) and the 128-D descriptor to the backend.
+   * Sends the captured photos; the server builds the face template from them.
    */
   async registerFace(id, name) {
     // FaceRecognition module handles model loading internally
@@ -1186,8 +1186,10 @@ const EmployeesModule = {
     if (btn) btn.disabled = true;
 
     const res = await API.post(`/employees/${id}/face`, {
-      face_data:       result.photo,
-      face_descriptor: result.descriptor,   // Float32Array → serialised as plain array
+      // The server builds the face template from these photos (ArcFace) and
+      // refuses a face that is already registered to another employee.
+      face_data:   result.photo,
+      face_frames: result.frames || [],
     });
 
     if (btn) btn.disabled = false;

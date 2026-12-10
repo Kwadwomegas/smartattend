@@ -41,10 +41,6 @@ api/mail-test.php
 *.apk
 *.keystore
 *.jks
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
 node_modules/
 
 # ── Database dumps (real employee PII / face descriptors) ──────────────────
@@ -59,3 +55,6 @@ backup_err.txt
 
 # Terminal scan photos (biometric data) — never commit
 storage/device-snapshots/
+
+# InsightFace model weights (large, licence-restricted) — fetched separately, never committed
+face-service/models/insightface/

@@ -1,5 +1,5 @@
 # ============================================================
-# SmartAttend — Windows Task Scheduler Setup
+# SmartAttend - Windows Task Scheduler Setup
 # Run this script ONCE as Administrator to register all three
 # automated jobs.  After that they run automatically every day.
 #
@@ -14,11 +14,11 @@ $cronDir = "C:\xampp\htdocs\Attendance\cron"
 
 # Verify php.exe exists before doing anything
 if (-not (Test-Path $php)) {
-    Write-Error "php.exe not found at $php — update the `$php variable and re-run."
+    Write-Error "php.exe not found at $php - update the `$php variable and re-run."
     exit 1
 }
 
-# ── Helper ──────────────────────────────────────────────────
+# -- Helper --------------------------------------------------
 function Register-SmartAttendTask {
     param(
         [string]$TaskName,
@@ -51,10 +51,10 @@ function Register-SmartAttendTask {
 }
 
 Write-Host ""
-Write-Host "  SmartAttend — Registering Scheduled Tasks" -ForegroundColor Cyan
+Write-Host "  SmartAttend - Registering Scheduled Tasks" -ForegroundColor Cyan
 Write-Host "  ===========================================" -ForegroundColor Cyan
 
-# 1. Clock-in reminder — 10:00 AM
+# 1. Clock-in reminder - 10:00 AM
 #    Emails every active employee who hasn't clocked in yet and is not on leave.
 Register-SmartAttendTask `
     -TaskName   "SmartAttend - Clock-In Reminder" `
@@ -63,7 +63,7 @@ Register-SmartAttendTask `
     -Time       "10:00" `
     -Description "SmartAttend: email staff who have not clocked in by 10 AM"
 
-# 2. Clock-out reminder — 5:30 PM
+# 2. Clock-out reminder - 5:30 PM
 #    Emails every employee who clocked in today but hasn't clocked out yet.
 Register-SmartAttendTask `
     -TaskName   "SmartAttend - Clock-Out Reminder" `
@@ -72,10 +72,10 @@ Register-SmartAttendTask `
     -Time       "17:30" `
     -Description "SmartAttend: email staff who have not clocked out by 5:30 PM"
 
-# 3. Auto absent marker — 6:00 PM
+# 3. Auto absent marker - 6:00 PM
 #    Marks every active employee as absent if they never clocked in today
-#    (skips weekends and public holidays automatically). Runs after 6 PM —
-#    past the org min clock-out (16:00) and clock-out reminder (17:30) — and
+#    (skips weekends and public holidays automatically). Runs after 6 PM -
+#    past the org min clock-out (16:00) and clock-out reminder (17:30) - and
 #    while the machine is realistically still on (a 23:59 run was missed when
 #    the host was asleep). StartWhenAvailable catches up a missed run.
 Register-SmartAttendTask `
@@ -85,7 +85,7 @@ Register-SmartAttendTask `
     -Time       "18:00" `
     -Description "SmartAttend: mark absent employees after 6 PM"
 
-# 4. Approved-leave attendance healer — 6:05 PM
+# 4. Approved-leave attendance healer - 6:05 PM
 #    Fills missing on_leave attendance rows for approved leaves (idempotent,
 #    non-destructive). Belt-and-suspenders for any drift from manual edits.
 Register-SmartAttendTask `
@@ -95,7 +95,7 @@ Register-SmartAttendTask `
     -Time       "18:05" `
     -Description "SmartAttend: ensure approved leaves have on_leave attendance rows"
 
-# 4b. Terminal scan photos — 2:30 AM
+# 4b. Terminal scan photos - 2:30 AM
 #     Deletes face photos older than each terminal's retention period.
 Register-SmartAttendTask `
     -TaskName   "SmartAttend - Purge Terminal Photos" `
@@ -104,7 +104,7 @@ Register-SmartAttendTask `
     -Time       "02:30" `
     -Description "SmartAttend: delete terminal scan photos past their retention period"
 
-# 5. Attendance terminal health — every 15 minutes
+# 5. Attendance terminal health - every 15 minutes
 #    Tells HR once per outage when a face terminal has been silent for 2 h
 #    during working hours. Repeating trigger, so not via the daily helper.
 $healthTask = "SmartAttend - Terminal Health"
@@ -118,6 +118,29 @@ Register-ScheduledTask `
     -RunLevel    Highest `
     -Force | Out-Null
 Write-Host "  [OK]  $healthTask  every 15 min" -ForegroundColor Green
+
+# 6. Face recognition service - always on
+#    Face registration and every face clock-in need it (face-service/server.js,
+#    localhost:4001). Starts at log-on; the 5-minute trigger restarts it if it
+#    ever stops (IgnoreNew = no second copy while one is running).
+$node = (Get-Command node -ErrorAction SilentlyContinue).Source
+if (-not $node) { $node = "C:\Program Files\nodejs\node.exe" }
+$faceDir  = Join-Path (Split-Path $cronDir -Parent) "face-service"
+$faceTask = "SmartAttend - Face Service"
+$faceTriggers = @(
+    (New-ScheduledTaskTrigger -AtLogOn),
+    (New-ScheduledTaskTrigger -Once -At "00:00" -RepetitionInterval (New-TimeSpan -Minutes 5))
+)
+Unregister-ScheduledTask -TaskName $faceTask -Confirm:$false -ErrorAction SilentlyContinue
+Register-ScheduledTask `
+    -TaskName    $faceTask `
+    -Action      (New-ScheduledTaskAction -Execute $node -Argument "server.js" -WorkingDirectory $faceDir) `
+    -Trigger     $faceTriggers `
+    -Settings    (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
+                    -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) `
+    -Description "SmartAttend: face recognition service (needed for face registration and face clock-in)" `
+    -Force | Out-Null
+Write-Host "  [OK]  $faceTask  at log-on, checked every 5 min" -ForegroundColor Green
 
 Write-Host ""
 Write-Host "  All tasks registered. Verify in Task Scheduler > Task Scheduler Library." -ForegroundColor Cyan

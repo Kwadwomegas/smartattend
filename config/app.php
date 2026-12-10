@@ -92,21 +92,15 @@ define('MAX_UPLOAD_SIZE',  5 * 1024 * 1024);  // 5 MB
 define('DEFAULT_PER_PAGE', 20);
 define('MAX_PER_PAGE',    100);
 
-// Face Recognition
-// face_confidence = raw similarity (1 - euclidean_distance).
-// Client MATCH_THRESHOLD (web + mobile face-service) mirrors this value
-// (confidence = 1 − distance). History: 0.45 → 0.50 after a reported
-// false-accept between two different employees; 0.50 → 0.70 (2026-07-27)
-// after mobile-app testing found a second real employee pair cross-matching
-// at 65% under the 0.50 threshold (Afful Bismark / Kusi Francis). 0.70 → 0.50
-// (2026-08-03) reverted back: 0.70 blocked genuine real-world clock-ins for
-// same-session registration vs. later-session live-camera comparisons (more
-// natural variance than same-session test data predicted), breaking clock-in
-// for legitimate users on BOTH web and mobile. The Afful/Kusi cross-match
-// risk is handled by FaceMatcher::findDuplicate() at registration time
-// instead of a blanket global threshold — flag close-registered pairs for
-// re-registration under better lighting rather than raising this for everyone.
-define('FACE_CONFIDENCE_THRESHOLD', 0.50);
+// Face Recognition — ArcFace, computed on THIS server (api/helpers/FaceMatcher.php
+// → face-service /embed). Score = cosine similarity of 512-D embeddings (−1…1).
+// Benchmark on our own staff check-in photos (2026-12-09): same person 0.5–1.0,
+// different people −0.2–0.3, nothing between 0.3 and 0.5. 0.40 sits in that gap.
+// (The old face-api.js model, retired 2026-12, could not separate staff at all.)
+define('FACE_CONFIDENCE_THRESHOLD', 0.40);
+// Where the face service runs. Clock-ins are refused while it is down — the
+// server is the only judge of a face, so there is nothing safe to fall back to.
+define('FACE_SERVICE_URL', getenv('FACE_SERVICE_URL') ?: 'http://127.0.0.1:4001');
 
 // Geofencing
 define('DEFAULT_GEOFENCE_RADIUS', 100); // meters

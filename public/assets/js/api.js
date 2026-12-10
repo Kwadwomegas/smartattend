@@ -79,9 +79,21 @@ const API = (() => {
     return false;
   }
 
+  /** Random id for this browser/phone install, kept across logins. Lets the
+   *  server notice one phone clocking in several different people. */
+  function clientId() {
+    let id = _store.get('sa_client_id');
+    if (!id || !/^[A-Za-z0-9-]{8,64}$/.test(id)) {
+      id = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12));
+      _store.set('sa_client_id', id);
+    }
+    return id;
+  }
+
   async function request(method, endpoint, body = null, retry = true) {
     const token   = getToken();
     const headers = { 'Content-Type': 'application/json' };
+    headers['X-Client-Id'] = clientId();
     if (token) {
       headers['Authorization']   = `Bearer ${token}`;
       headers['X-Authorization'] = `Bearer ${token}`; // fallback for strict Apache CGI

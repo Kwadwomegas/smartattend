@@ -730,105 +730,72 @@ class EmployeeController {
             "$created employee(s) imported successfully");
     }
 
-    // POST /employees/{id}/face  — register photo + 128-D descriptor
-    // Fix #1: requireHR() — only HR managers and admins may register a face
+    // POST /employees/{id}/face — register a face from photos (HR only).
+    // Body: face_data (main photo) + face_frames (up to 5 more photos).
+    // The server builds the ArcFace template itself (FaceMatcher::enrol) and
+    // refuses a face already registered to another employee — one person,
+    // one account. (No "force" override: with ArcFace a match here is the
+    // same person, not a lookalike.)
     public static function registerFace(int $id): void {
         AuthMiddleware::requireHR();
         $orgId = AuthMiddleware::orgId();
         $body  = json_decode(file_get_contents('php://input'), true) ?? [];
 
-        if (empty($body['face_data']))       Response::error('face_data is required', 400);
-        if (empty($body['face_descriptor'])) Response::error('face_descriptor is required', 400);
-
-        // Fix #5: validate descriptor is exactly 128 finite floats
-        $descriptor = $body['face_descriptor'];
-        if (!is_array($descriptor) || count($descriptor) !== 128) {
-            Response::error('face_descriptor must be an array of exactly 128 numbers', 422);
-        }
-        foreach ($descriptor as $v) {
-            if (!is_numeric($v) || !is_finite((float)$v)) {
-                Response::error('face_descriptor must contain only finite numeric values', 422);
-            }
-        }
+        if (empty($body['face_data']) || !is_string($body['face_data'])) Response::error('face_data is required', 400);
+        if (strlen($body['face_data']) > 2 * 1024 * 1024) Response::error('face_data exceeds maximum allowed size', 413);
 
         $emp = Database::fetchOne('SELECT id FROM employees WHERE id = ? AND organization_id = ?', [$id, $orgId]);
         if (!$emp) Response::notFound('Employee not found');
 
-        // Buddy-punching / duplicate-enrollment guard: reject if this face is
-        // already registered to a DIFFERENT active employee in the org, unless
-        // HR explicitly confirms with force=true (e.g. a rare false-positive).
-        if (empty($body['force'])) {
-            $dup = FaceMatcher::findDuplicate($orgId, array_map('floatval', $descriptor), $id);
-            if ($dup) {
-                Response::json([
-                    'success'    => false,
-                    'message'    => "This face appears to already be registered to {$dup['name']} " .
-                                    '(similarity ' . round($dup['similarity'] * 100) . '%). ' .
-                                    'If this is a mistake, resubmit with force=true to override.',
-                    'code'       => 'FACE_ALREADY_REGISTERED',
-                    'duplicate'  => $dup,
-                ], 409);
+        $frames = is_array($body['face_frames'] ?? null) ? $body['face_frames'] : [];
+        $r = FaceMatcher::enrol($id, $orgId, array_merge([$body['face_data']], $frames));
+        if (!$r['ok']) {
+            if ($r['duplicate']) {
+                try {
+                    Database::insert('audit_logs', [
+                        'organization_id' => $orgId,
+                        'user_id'         => AuthMiddleware::userId(),
+                        'action'          => 'face_recognition.duplicate_registration',
+                        'model'           => 'employee',
+                        'model_id'        => $id,
+                        'new_values'      => json_encode(['already_registered_to' => $r['duplicate']]),
+                        'ip_address'      => $_SERVER['REMOTE_ADDR'] ?? null,
+                        'user_agent'      => substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 255),
+                    ]);
+                } catch (\Throwable $e) {
+                    error_log('[Employee] duplicate face audit failed: ' . $e->getMessage());
+                }
             }
+            Response::json([
+                'success'   => false,
+                'message'   => $r['error'],
+                'code'      => $r['duplicate'] ? 'FACE_ALREADY_REGISTERED' : 'FACE_ENROL_FAILED',
+                'duplicate' => $r['duplicate'],
+            ], $r['http']);
         }
 
-        // Fix #6: save photo to filesystem (keeps DB lean, avoids TEXT size limits).
-        // If savePhoto fails (disk full etc.) we still save the descriptor — biometric matching
-        // is what matters; the reference photo is non-critical.
-        $photoPath = Upload::savePhoto($body['face_data'], 'face_' . $id);
-        if ($photoPath === null) {
-            // Fallback: validate base64 is not absurdly large before storing inline
-            if (strlen($body['face_data']) > 2 * 1024 * 1024) {
-                Response::error('face_data exceeds maximum allowed size', 413);
-            }
-        }
-
-        $descriptorJson = json_encode(array_map('floatval', $descriptor));
-
-        Database::update('employees', [
-            'face_data'       => $photoPath ?? $body['face_data'],
-            'face_descriptor' => $descriptorJson,
-            'face_registered' => 1,
-        ], 'id = ?', [$id]);
-
+        FaceMatcher::saveTemplate($id, $orgId, $r, Upload::savePhoto($body['face_data'], 'face_' . $id));
         Response::success(null, 'Face registered successfully');
     }
 
-    // GET /employees/{id}/face-descriptor  — returns stored 128-D descriptor for clock-in
-    // Fix #2: employees may only fetch their OWN descriptor; HR+ may fetch any
+    // GET /employees/{id}/face-descriptor — "is my face registered?" (own record only).
+    // The template itself never leaves the server any more: recognition runs
+    // on the server from the photos the app sends.
     public static function getFaceDescriptor(int $id): void {
         AuthMiddleware::requireAny();
         $orgId  = AuthMiddleware::orgId();
         $caller = AuthMiddleware::$user;
-        $role   = $caller['role'] ?? '';
 
-        // Non-privileged users can only fetch their own descriptor
-        $hrRoles = ['super_admin', 'org_admin', 'hr_manager', 'supervisor'];
-        if (!in_array($role, $hrRoles, true)) {
-            // Resolve caller's employee record
-            $self = Database::fetchOne(
-                'SELECT id FROM employees WHERE user_id = ? AND organization_id = ?',
-                [$caller['id'], $orgId]
-            );
-            if (!$self || (int)$self['id'] !== $id) {
-                Response::error('Forbidden — you may only access your own face data', 403);
-            }
-        }
-
-        $emp = Database::fetchOne(
-            'SELECT id, face_registered, face_descriptor FROM employees WHERE id = ? AND organization_id = ?',
-            [$id, $orgId]
+        $self = Database::fetchOne(
+            'SELECT id, face_registered, face_embedding FROM employees WHERE user_id = ? AND organization_id = ?',
+            [$caller['id'], $orgId]
         );
-        if (!$emp) Response::notFound('Employee not found');
-
-        if (!$emp['face_registered'] || empty($emp['face_descriptor'])) {
-            Response::error('No face registered for this employee', 404);
+        if (!$self || (int)$self['id'] !== $id) {
+            Response::error('Forbidden — you may only access your own face data', 403);
         }
-
-        $descriptor = json_decode($emp['face_descriptor'], true);
-        if (!is_array($descriptor)) {
-            Response::error('Stored face descriptor is corrupt — please re-register', 500);
+        if (!$self['face_registered'] || empty($self['face_embedding'])) {
+            Response::error('Your face is not registered for the face check yet. Please ask HR to register your face.', 404);
         }
-
-        Response::success(['descriptor' => $descriptor]);
+        Response::success(['registered' => true, 'model' => FaceMatcher::MODEL]);
     }
 }
