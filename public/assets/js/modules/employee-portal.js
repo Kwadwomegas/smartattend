@@ -2052,19 +2052,16 @@ const EmployeePortal = (() => {
 
     Busy.show(busyTitle, 'Verifying your face and location…');
     const data = await API.post(endpoint, payload);
-    Busy.hide();
 
     if (data?.success) {
+      const at = Utils.formatTime(new Date().toISOString());
       if (isIn) {
         const remote = data.data?.is_remote;
-        const label  = remote ? 'Remote Check-in ✅' : 'Clocked In! ✅';
-        const msg    = remote
-          ? `Logged remotely at ${Utils.formatTime(new Date().toISOString())}`
-          : (data.message || `Welcome! Logged at ${Utils.formatTime(new Date().toISOString())}`);
-        Toast.success(label, msg);
+        Busy.success(remote ? 'Remote check-in recorded' : 'Clocked in',
+          remote ? `Logged remotely at ${at}` : `Welcome! Logged at ${at}`);
       } else {
         const hrs = parseFloat(data.data?.work_hours || data.data?.working_hours || 0).toFixed(1);
-        Toast.success('Clocked Out! 🏁', `${hrs} hours logged today. Great work!`);
+        Busy.success('Clocked out', `${hrs} hours logged today. Great work!`);
       }
       await _loadTodayLog();
       _renderDashboard();

@@ -217,11 +217,11 @@ const App = {
 
     Busy.step('Verifying your face and location…');
     const data = await API.post(endpoint, payload);
-    Busy.hide();
 
     if (data?.success) {
-      const label = isClockIn ? 'Clocked In! ✅' : 'Clocked Out! 🏁';
-      Toast.success(label, data.message || 'Attendance recorded');
+      const at = Utils.formatTime(new Date().toISOString());
+      Busy.success(isClockIn ? 'Clocked in' : 'Clocked out',
+        data.message || `Recorded at ${at}`);
       this._refreshAdminClockBtn();
     }
     } finally {

@@ -298,6 +298,8 @@ const Toast = {
 ============================================================ */
 const Busy = {
   _el: null,
+  _timer: null,
+  _holding: false,   // true while the success card is on screen
   show(title, step = '') {
     if (!this._el) {
       const el = document.createElement('div');
@@ -306,12 +308,20 @@ const Busy = {
       el.innerHTML = `
         <div class="modal modal-sm" role="status" aria-live="polite" style="text-align:center;padding:32px 24px">
           <div class="spinner" style="margin:0 auto 16px"></div>
+          <div class="busy-check" aria-hidden="true">
+            <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg>
+          </div>
           <div class="busy-title" style="font-weight:600;font-size:1.05rem"></div>
           <div class="busy-step" style="color:var(--text-muted);font-size:0.875rem;margin-top:6px"></div>
         </div>`;
+      // Tap anywhere to dismiss the success card early.
+      el.addEventListener('click', () => { if (this._holding) this._close(); });
       document.body.appendChild(el);
       this._el = el;
     }
+    clearTimeout(this._timer);
+    this._holding = false;
+    this._el.classList.remove('busy-done');
     this._el.querySelector('.busy-title').textContent = title;
     this.step(step);
     this._el.classList.add('open');
@@ -319,8 +329,25 @@ const Busy = {
   step(text) {
     if (this._el) this._el.querySelector('.busy-step').textContent = text || '';
   },
+  /** Swap the spinner for an animated check mark, then close by itself. */
+  success(title, message = '', ms = 2200) {
+    if (!this._el) this.show('', '');
+    this._el.querySelector('.busy-title').textContent = title;
+    this.step(message);
+    this._el.classList.add('open', 'busy-done');
+    this._holding = true;
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => this._close(), ms);
+  },
+  /** Close the spinner card. Leaves a success card up until its timer ends. */
   hide() {
-    if (this._el) this._el.classList.remove('open');
+    if (this._holding) return;
+    this._close();
+  },
+  _close() {
+    clearTimeout(this._timer);
+    this._holding = false;
+    if (this._el) this._el.classList.remove('open', 'busy-done');
   },
 };
 

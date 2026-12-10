@@ -897,6 +897,21 @@ tr:hover td { background: var(--bg); }
 .spinner-sm { width: 20px; height: 20px; border-width: 2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Busy overlay success state: spinner swaps for a drawn check mark */
+.busy-check { display: none; width: 64px; height: 64px; margin: 0 auto 14px; }
+.busy-check svg { width: 100%; height: 100%; fill: none; stroke: var(--success); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.busy-check circle { stroke-dasharray: 151; stroke-dashoffset: 151; animation: busy-draw .45s ease-out forwards; }
+.busy-check path   { stroke-dasharray: 36;  stroke-dashoffset: 36;  animation: busy-draw .3s ease-out .4s forwards; }
+.busy-done .spinner    { display: none !important; }
+.busy-done .busy-check { display: block; animation: busy-pop .35s ease-out; }
+.busy-done .busy-title { color: var(--success-text); }
+.busy-done .modal      { cursor: pointer; }
+@keyframes busy-draw { to { stroke-dashoffset: 0; } }
+@keyframes busy-pop  { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .busy-check circle, .busy-check path, .busy-done .busy-check { animation: none; stroke-dashoffset: 0; }
+}
+
 .skeleton {
   background: linear-gradient(90deg, var(--border-light) 25%, var(--bg) 50%, var(--border-light) 75%);
   background-size: 200% 100%;
