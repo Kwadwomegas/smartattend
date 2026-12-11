@@ -2051,7 +2051,7 @@ const EmployeePortal = (() => {
     if (locationAccuracy) payload.location_accuracy = locationAccuracy;
 
     Busy.show(busyTitle, 'Verifying your face and location…');
-    const data = await API.post(endpoint, payload);
+    const data = await API.post(endpoint, payload, { quiet: true });
 
     if (data?.success) {
       const at = Utils.formatTime(new Date().toISOString());
@@ -2069,7 +2069,10 @@ const EmployeePortal = (() => {
       if (btn) { btn.disabled = false; btn.querySelector('.ep-action-label').textContent = idleLabel; }
       // Blocked for clocking out before the cutoff → offer to request approval.
       if (data?.code === 'EARLY_CHECKOUT_NOT_ALLOWED') {
+        Busy.hide();   // its own dialog takes the screen
         _promptEarlyCheckout(data.message);
+      } else {
+        ClockErrors.show(data, isIn);   // red X + reason (zone, face, …)
       }
     }
     } finally {

@@ -216,13 +216,15 @@ const App = {
     }
 
     Busy.step('Verifying your face and location…');
-    const data = await API.post(endpoint, payload);
+    const data = await API.post(endpoint, payload, { quiet: true });
 
     if (data?.success) {
       const at = Utils.formatTime(new Date().toISOString());
       Busy.success(isClockIn ? 'Clocked in' : 'Clocked out',
         data.message || `Recorded at ${at}`);
       this._refreshAdminClockBtn();
+    } else {
+      ClockErrors.show(data, isClockIn);   // red X + reason (zone, face, …)
     }
     } finally {
       Busy.hide();   // never leave the overlay up, whatever path we exit by

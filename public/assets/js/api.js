@@ -90,7 +90,7 @@ const API = (() => {
     return id;
   }
 
-  async function request(method, endpoint, body = null, retry = true) {
+  async function request(method, endpoint, body = null, retry = true, callOpts = {}) {
     const token   = getToken();
     const headers = { 'Content-Type': 'application/json' };
     headers['X-Client-Id'] = clientId();
@@ -141,7 +141,7 @@ const API = (() => {
     const isAuthEndpoint = endpoint.startsWith('/auth/login') || endpoint.startsWith('/auth/refresh');
     if (res.status === 401 && retry && !isAuthEndpoint) {
       const refreshed = await refreshAccessToken();
-      if (refreshed === true) return request(method, endpoint, body, false);
+      if (refreshed === true) return request(method, endpoint, body, false, callOpts);
       if (refreshed === 'idle') {
         AuthModule?.applyRemoteLogout?.('inactivity');
         return { success: false, message: 'Session expired due to inactivity', code: 'SESSION_IDLE_TIMEOUT' };
@@ -159,7 +159,8 @@ const API = (() => {
       return null;
     }
 
-    if (!data.success) {
+    // callOpts.quiet: the caller shows the failure itself (e.g. the clock overlay).
+    if (!data.success && !callOpts.quiet) {
       const msg = data.message || 'An error occurred';
       Toast.error('Error', msg);
     }
@@ -195,7 +196,7 @@ const API = (() => {
     buildUrl,
 
     get:    (endpoint)       => request('GET',    endpoint),
-    post:   (endpoint, body) => request('POST',   endpoint, body),
+    post:   (endpoint, body, opts) => request('POST', endpoint, body, true, opts),
     put:    (endpoint, body) => request('PUT',    endpoint, body),
     patch:  (endpoint, body) => request('PATCH',  endpoint, body),
     delete: (endpoint)       => request('DELETE', endpoint),
@@ -311,17 +312,22 @@ const Busy = {
           <div class="busy-check" aria-hidden="true">
             <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg>
           </div>
+          <div class="busy-cross" aria-hidden="true">
+            <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M18 18l16 16M34 18L18 34"/></svg>
+          </div>
           <div class="busy-title" style="font-weight:600;font-size:1.05rem"></div>
           <div class="busy-step" style="color:var(--text-muted);font-size:0.875rem;margin-top:6px"></div>
+          <button type="button" class="btn btn-primary busy-ok" style="margin-top:20px;min-width:120px">OK</button>
         </div>`;
+      el.querySelector('.busy-ok').addEventListener('click', (e) => { e.stopPropagation(); this._close(); });
       // Tap anywhere to dismiss the success card early.
-      el.addEventListener('click', () => { if (this._holding) this._close(); });
+      el.addEventListener('click', () => { if (this._holding === 'success') this._close(); });
       document.body.appendChild(el);
       this._el = el;
     }
     clearTimeout(this._timer);
     this._holding = false;
-    this._el.classList.remove('busy-done');
+    this._el.classList.remove('busy-done', 'busy-fail');
     this._el.querySelector('.busy-title').textContent = title;
     this.step(step);
     this._el.classList.add('open');
@@ -334,12 +340,25 @@ const Busy = {
     if (!this._el) this.show('', '');
     this._el.querySelector('.busy-title').textContent = title;
     this.step(message);
+    this._el.classList.remove('busy-fail');
     this._el.classList.add('open', 'busy-done');
-    this._holding = true;
+    this._holding = 'success';
     clearTimeout(this._timer);
     this._timer = setTimeout(() => this._close(), ms);
   },
-  /** Close the spinner card. Leaves a success card up until its timer ends. */
+  /** Swap the spinner for a red X with the reason. Stays until OK is pressed,
+   *  so there is time to read longer messages (e.g. distance from the zone). */
+  error(title, message = '') {
+    if (!this._el) this.show('', '');
+    clearTimeout(this._timer);
+    this._el.querySelector('.busy-title').textContent = title;
+    this.step(message);
+    this._el.classList.remove('busy-done');
+    this._el.classList.add('open', 'busy-fail');
+    this._holding = 'error';
+    this._el.querySelector('.busy-ok').focus();
+  },
+  /** Close the spinner card. Leaves a success/error card up until it is dismissed. */
   hide() {
     if (this._holding) return;
     this._close();
@@ -347,7 +366,33 @@ const Busy = {
   _close() {
     clearTimeout(this._timer);
     this._holding = false;
-    if (this._el) this._el.classList.remove('open', 'busy-done');
+    if (this._el) this._el.classList.remove('open', 'busy-done', 'busy-fail');
+  },
+};
+
+
+/** Headline for a failed clock in/out, from the server's error code. */
+const ClockErrors = {
+  title(code, isIn) {
+    switch (code) {
+      case 'OUTSIDE_GEOFENCE':   return "You're outside the check-in zone";
+      case 'FACE_NO_MATCH':      return 'Face not recognised';
+      case 'FACE_OTHER_PERSON':  return "This face doesn't match your account";
+      case 'FACE_REUSED':        return 'Scan rejected';
+      case 'FACE_PHOTO_NO_FACE':
+      case 'FACE_PHOTO_MULTI':
+      case 'FACE_INVALID':       return 'Please scan again';
+      case 'FACE_REENROL':       return 'Face not registered';
+      case 'FACE_SERVICE_DOWN':  return 'Verification unavailable';
+      default:                   return isIn ? "Couldn't clock in" : "Couldn't clock out";
+    }
+  },
+  /** Show the failure in the overlay. Returns false when something else
+   *  already handled it (network toast, login redirect), so just close. */
+  show(data, isIn) {
+    if (!data || data._network || data._status) { Busy.hide(); return false; }
+    Busy.error(this.title(data.code, isIn), data.message || 'Please try again.');
+    return true;
   },
 };
 

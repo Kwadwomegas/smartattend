@@ -902,6 +902,15 @@ tr:hover td { background: var(--bg); }
 .busy-check svg { width: 100%; height: 100%; fill: none; stroke: var(--success); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .busy-check circle { stroke-dasharray: 151; stroke-dashoffset: 151; animation: busy-draw .45s ease-out forwards; }
 .busy-check path   { stroke-dasharray: 36;  stroke-dashoffset: 36;  animation: busy-draw .3s ease-out .4s forwards; }
+.busy-cross { display: none; width: 64px; height: 64px; margin: 0 auto 14px; }
+.busy-cross svg { width: 100%; height: 100%; fill: none; stroke: var(--danger); stroke-width: 3; stroke-linecap: round; }
+.busy-cross circle { stroke-dasharray: 151; stroke-dashoffset: 151; animation: busy-draw .45s ease-out forwards; }
+.busy-cross path   { stroke-dasharray: 46;  stroke-dashoffset: 46;  animation: busy-draw .3s ease-out .4s forwards; }
+.busy-ok { display: none; }
+.busy-fail .spinner    { display: none !important; }
+.busy-fail .busy-cross { display: block; animation: busy-pop .35s ease-out; }
+.busy-fail .busy-title { color: var(--danger-text); }
+.busy-fail .busy-ok    { display: inline-flex; justify-content: center; }
 .busy-done .spinner    { display: none !important; }
 .busy-done .busy-check { display: block; animation: busy-pop .35s ease-out; }
 .busy-done .busy-title { color: var(--success-text); }
@@ -909,7 +918,8 @@ tr:hover td { background: var(--bg); }
 @keyframes busy-draw { to { stroke-dashoffset: 0; } }
 @keyframes busy-pop  { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .busy-check circle, .busy-check path, .busy-done .busy-check { animation: none; stroke-dashoffset: 0; }
+  .busy-check circle, .busy-check path, .busy-done .busy-check,
+  .busy-cross circle, .busy-cross path, .busy-fail .busy-cross { animation: none; stroke-dashoffset: 0; }
 }
 
 .skeleton {
