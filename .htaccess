@@ -39,6 +39,19 @@ RewriteEngine On
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
 
+# ── Only the app's public parts are reachable ─────────────────────────────────
+# Everything else in this folder is server-side only: .env (secrets), .git,
+# database dumps, config/, cron/, docs/, scripts/, face-service/, tests/ …
+# Allowed: api/, public/, uploads/, the PWA files, the reset page, and "/".
+# Real files/folders outside that list get 403; missing paths still fall
+# through to the SPA below.
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule !^(api/|public/|uploads/|manifest\.json$|sw\.js$|reset-password\.html$|index\.php$|$) - [F,L]
+
+# The old Android app is no longer distributed.
+RewriteRule ^public/SmartAttend\.apk$ - [F,L]
+
 # ── Real files are served directly ────────────────────────────────────────────
 # This covers: public/assets/*, uploads/*, and api/index.php itself.
 # The API is accessed as /Attendance/api/index.php?_path=/route — no rewrite needed.
