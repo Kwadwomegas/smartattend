@@ -145,16 +145,18 @@ Write-Host "  [OK]  $faceTask  at log-on, checked every 5 min" -ForegroundColor 
 # 7. Presence alerts - every minute
 #    Sends the phone notification when a presence check opens, and marks
 #    checks nobody answered as missed on time (cron/presence_tick.php).
+#    php-win.exe = no console window flashing up every minute. Needs no admin
+#    rights, so it is registered without -RunLevel Highest.
+$phpWin   = Join-Path (Split-Path $php -Parent) "php-win.exe"
 $tickTask = "SmartAttend - Presence Alerts"
 Unregister-ScheduledTask -TaskName $tickTask -Confirm:$false -ErrorAction SilentlyContinue
 Register-ScheduledTask `
     -TaskName    $tickTask `
-    -Action      (New-ScheduledTaskAction -Execute $php -Argument "presence_tick.php" -WorkingDirectory $cronDir) `
+    -Action      (New-ScheduledTaskAction -Execute $phpWin -Argument "presence_tick.php" -WorkingDirectory $cronDir) `
     -Trigger     (New-ScheduledTaskTrigger -Once -At "00:00" -RepetitionInterval (New-TimeSpan -Minutes 1)) `
     -Settings    (New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew `
                     -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) `
     -Description "SmartAttend: presence check phone alerts + mark missed checks (every minute)" `
-    -RunLevel    Highest `
     -Force | Out-Null
 Write-Host "  [OK]  $tickTask  every 1 min" -ForegroundColor Green
 
