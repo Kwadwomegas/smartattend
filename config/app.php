@@ -159,6 +159,18 @@ define('MAIL_FROM_NAME',    getenv('MAIL_FROM_NAME')    ?: APP_NAME);
 // SSL verification: default true for security. Set MAIL_VERIFY_SSL=0 env var
 // only on XAMPP/local dev where the CA bundle may not be configured.
 define('MAIL_VERIFY_SSL', getenv('MAIL_VERIFY_SSL') !== '0');
+
+// ── Web Push (VAPID) ─────────────────────────────────────────────────────────
+// Browser notifications for presence checks. Keys live in .env (base64url):
+//   VAPID_PUBLIC_KEY  — raw P-256 point, handed to browsers when they subscribe
+//   VAPID_PRIVATE_KEY — the PEM private key, signs every push we send
+// Push is simply off when they are missing.
+define('VAPID_PUBLIC_KEY', getenv('VAPID_PUBLIC_KEY') ?: '');
+define('VAPID_PRIVATE_KEY_PEM', ($_v = getenv('VAPID_PRIVATE_KEY'))
+    ? (string)base64_decode(strtr($_v, '-_', '+/')) : '');
+unset($_v);
+// Push services contact this address if our pushes misbehave.
+define('VAPID_SUBJECT', getenv('VAPID_SUBJECT') ?: 'mailto:' . (MAIL_FROM_ADDRESS ?: 'admin@smarterattend.com'));
 // ────────────────────────────────────────────────────────────────────────────
 
 // Timezone

@@ -2317,3 +2317,16 @@ tr:hover td { background: var(--bg); }
   #sa-mobile-menu-btn { display: flex !important; color: #fff; }
   #sa-header-badge   { display: inline !important; background: rgba(255,255,255,0.2); color: #fff; }
 }
+
+/* ---- Presence alerts card (employee dashboard) ---- */
+.ep-alerts-card {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  background: var(--primary-light, rgba(79,108,247,.08));
+  border: 1px solid rgba(79,108,247,.25);
+  border-radius: var(--radius-lg); padding: 14px 16px; margin-bottom: 16px;
+}
+.ep-alerts-icon { width: 22px; height: 22px; color: var(--primary); flex-shrink: 0; }
+.ep-alerts-text { flex: 1; min-width: 200px; font-size: .875rem; line-height: 1.5; }
+.ep-alerts-text strong { display: block; }
+.ep-alerts-text span { color: var(--text-muted); }
+.ep-alerts-actions { display: flex; gap: 8px; }

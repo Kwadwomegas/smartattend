@@ -58,3 +58,4 @@ storage/device-snapshots/
 
 # InsightFace model weights (large, licence-restricted) — fetched separately, never committed
 face-service/models/insightface/
+storage/cache/

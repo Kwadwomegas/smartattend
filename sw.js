@@ -7,7 +7,7 @@
 //   Face models  → cache once, serve forever (models don't change)
 // ============================================================
 
-const SW_VERSION   = '1.0.1';
+const SW_VERSION   = '1.1.0';
 const CACHE_SHELL  = `sa-shell-${SW_VERSION}`;
 const CACHE_STATIC = `sa-static-${SW_VERSION}`;
 const CACHE_MODELS = `sa-models-${SW_VERSION}`;
@@ -127,4 +127,46 @@ self.addEventListener('fetch', event => {
       return cached ?? networkFetch;
     })
   );
+});
+
+// ── Push notifications (presence checks) ─────────────────────────────────────
+// The server sends an encrypted JSON payload: { title, body, tag, url, kind, sticky }.
+self.addEventListener('push', event => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (_) { /* show defaults */ }
+
+  const title = data.title || 'SmartAttend';
+  const options = {
+    body:    data.body || 'Open SmartAttend for details.',
+    tag:     data.tag || 'smartattend',            // same tag replaces, not stacks
+    renotify: true,                                // …but still buzzes again
+    requireInteraction: !!data.sticky,             // presence checks stay until tapped
+    icon:    '/Attendance/public/assets/img/icon-192.png',
+    vibrate: [200, 100, 200],
+    data:    { url: data.url || '/Attendance/' },
+  };
+
+  event.waitUntil((async () => {
+    await self.registration.showNotification(title, options);
+    // If SmartAttend is already open, let it check for the due check right away.
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    wins.forEach(c => c.postMessage({ type: 'sa-push', kind: data.kind || null }));
+  })());
+});
+
+// Tapping the notification: reuse an open SmartAttend tab, else open one.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || '/Attendance/', self.location.origin).href;
+
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = wins.find(c => c.url.startsWith(self.location.origin + '/Attendance'));
+    if (open) {
+      await open.focus();
+      open.postMessage({ type: 'sa-push-open' });
+      return;
+    }
+    await self.clients.openWindow(target);
+  })());
 });

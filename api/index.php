@@ -32,6 +32,7 @@ require_once __DIR__ . '/helpers/BreakService.php';
 require_once __DIR__ . '/helpers/DeviceEventService.php';
 require_once __DIR__ . '/helpers/XLSXWriter.php';
 require_once __DIR__ . '/helpers/FaceMatcher.php';
+require_once __DIR__ . '/helpers/WebPush.php';
 
 // Models
 require_once __DIR__ . '/models/Database.php';
@@ -58,6 +59,7 @@ require_once __DIR__ . '/controllers/CorrectionController.php';
 require_once __DIR__ . '/controllers/FieldAttendanceController.php';
 require_once __DIR__ . '/controllers/EarlyCheckoutController.php';
 require_once __DIR__ . '/controllers/PresenceController.php';
+require_once __DIR__ . '/controllers/PushController.php';
 require_once __DIR__ . '/controllers/RewardsController.php';
 require_once __DIR__ . '/controllers/DocumentController.php';
 require_once __DIR__ . '/controllers/AnalyticsController.php';
@@ -195,6 +197,12 @@ $routes = [
     'POST   /presence/{id}/defer'    => [PresenceController::class, 'defer'],
     'GET    /presence/policy'        => [PresenceController::class, 'policy'],
     'PUT    /presence/policy'        => [PresenceController::class, 'updatePolicy'],
+
+    // Browser push notifications (presence alerts)
+    'GET    /push/key'               => [PushController::class, 'key'],
+    'POST   /push/subscribe'         => [PushController::class, 'subscribe'],
+    'POST   /push/unsubscribe'       => [PushController::class, 'unsubscribe'],
+    'POST   /push/test'              => [PushController::class, 'test'],
 
     // Rewards & Recognition
     'GET    /rewards'                => [RewardsController::class, 'index'],

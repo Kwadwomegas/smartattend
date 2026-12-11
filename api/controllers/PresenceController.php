@@ -299,6 +299,14 @@ class PresenceController {
             'Your supervisor has requested an immediate presence check. Please open the app and verify now.',
             ['presence_check_id' => $pcId]);
 
+        // Phone notification straight away (the email can take minutes).
+        if (class_exists('WebPush') && WebPush::enabled()) {
+            Database::update('presence_checks', ['notified_at' => $now->format('Y-m-d H:i:s')], 'id = ?', [$pcId]);
+            WebPush::toUser((int)$emp['user_id'],
+                self::pushPayload(['id' => $pcId, 'type' => 'supervisor', 'due_at' => $due->format('Y-m-d H:i:s')]),
+                (int)($policy['response_window_min'] ?: 15) * 60);
+        }
+
         try {
             Mailer::sendPresenceSpotCheck(
                 $emp['email'], $emp['first_name'] ?: $emp['email'],
@@ -456,6 +464,58 @@ class PresenceController {
             $scanned += self::anomalyScan((int)$orgId, self::orgToday((int)$orgId));
         }
         Response::success(['expired' => $expired, 'anomaly_flagged' => $scanned], 'Presence maintenance complete.');
+    }
+
+    /**
+     * Unattended maintenance for one organisation (cron/presence_tick.php):
+     * alert staff whose check just opened, then mark lapsed checks missed.
+     * Anomaly scanning is heavier, so the caller asks for it only every so often.
+     */
+    public static function sweep(int $orgId, bool $withAnomalyScan = false): array {
+        $now = new \DateTime('now', self::orgTz($orgId));
+        return [
+            'notified' => self::notifyDue($orgId, $now),
+            'expired'  => self::expireOverdue($orgId, null, $now),
+            'flagged'  => $withAnomalyScan ? self::anomalyScan($orgId, self::orgToday($orgId)) : 0,
+        ];
+    }
+
+    /** Push a notification for every check that is open now and not yet announced. */
+    private static function notifyDue(int $orgId, \DateTime $now): int {
+        if (!class_exists('WebPush') || !WebPush::enabled()) return 0;
+        $nowS = $now->format('Y-m-d H:i:s');
+        $rows = Database::fetchAll(
+            "SELECT pc.id, pc.type, pc.due_at, e.user_id
+             FROM presence_checks pc
+             JOIN employees e ON e.id = pc.employee_id
+             WHERE pc.organization_id = ? AND pc.status = 'pending' AND pc.notified_at IS NULL
+               AND pc.scheduled_at <= ? AND pc.due_at > ?",
+            [$orgId, $nowS, $nowS]
+        );
+        $sent = 0;
+        foreach ($rows as $c) {
+            // Claim it first so an overlapping run can't announce it twice.
+            $claimed = Database::update('presence_checks', ['notified_at' => $nowS],
+                'id = ? AND notified_at IS NULL', [$c['id']]);
+            if (!$claimed || empty($c['user_id'])) continue;
+            $ttl = max(60, strtotime($c['due_at']) - strtotime($nowS));
+            if (WebPush::toUser((int)$c['user_id'], self::pushPayload($c), $ttl) > 0) $sent++;
+        }
+        return $sent;
+    }
+
+    /** What the phone shows for a due check. Tapping opens the app, which shows the check. */
+    private static function pushPayload(array $check): array {
+        $by   = (new \DateTime($check['due_at']))->format('g:i A');
+        $spot = ($check['type'] ?? '') === 'supervisor';
+        return [
+            'title'  => $spot ? 'Spot check from your supervisor' : 'Presence check — verify now',
+            'body'   => "Confirm you're at work by $by. Tap to open SmartAttend and verify.",
+            'tag'    => 'presence-' . $check['id'],
+            'url'    => '/Attendance/',
+            'kind'   => 'presence',
+            'sticky' => true,
+        ];
     }
 
     // ════════════════════════════════════════════════════════

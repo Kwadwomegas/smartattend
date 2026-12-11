@@ -258,6 +258,7 @@ const EmployeePortal = (() => {
     _loadTeamQueue();
     _loadAnnouncementBadge();
     _startPresenceMonitor();   // mid-shift presence checks + geofence pings
+    PushAlerts.sync();         // keep this browser's alert subscription current
   }
 
   /* Detect whether this employee supervises a team; reveal Team Approvals. */
@@ -590,6 +591,8 @@ const EmployeePortal = (() => {
 
         ${yesterdayWarning}
 
+        <div id="ep-alerts-card"></div>
+
         <!-- Two-column on desktop, single column on mobile -->
         <div class="ep-dash-cols">
 
@@ -661,6 +664,7 @@ const EmployeePortal = (() => {
 
     safeIcons();
     _startLiveClock();
+    _renderAlertsCard();
 
     /* ── async: fetch month data ──────────────────────────── */
     if (!_employee?.id) return;
@@ -2194,6 +2198,73 @@ const EmployeePortal = (() => {
     if (_presenceTimer) return;
     _pollPresence();
     _presenceTimer = setInterval(_pollPresence, 45000); // every 45s
+    // Phones pause background pages, so the 45s timer stops while the app is
+    // hidden. Check straight away when it comes back, and when a presence
+    // notification arrives or is tapped (the service worker tells us).
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') _pollPresence();
+    });
+    navigator.serviceWorker?.addEventListener('message', e => {
+      if (e.data?.type === 'sa-push' || e.data?.type === 'sa-push-open') _pollPresence();
+    });
+  }
+
+  /* ── Presence alerts card (browser notifications) ─────────── */
+  const ALERTS_DISMISS_KEY = 'sa_alerts_card_dismissed';
+
+  async function _renderAlertsCard() {
+    const slot = document.getElementById('ep-alerts-card');
+    if (!slot || !_employee) return;
+    let st;
+    try { st = await PushAlerts.state(); } catch (_) { return; }
+    if (st === 'on' || st === 'unavailable') { slot.innerHTML = ''; return; }
+    if (st === 'off' && sessionStorage.getItem(ALERTS_DISMISS_KEY)) { slot.innerHTML = ''; return; }
+
+    const copy = {
+      off: ['Turn on presence alerts',
+            'Get a notification on this phone when a presence check is due — even when SmartAttend is closed.'],
+      'ios-install': ['Get presence alerts on iPhone',
+            'Tap the <strong>Share</strong> button, then <strong>Add to Home Screen</strong>. Open SmartAttend from the new icon and turn alerts on there.'],
+      blocked: ['Alerts are blocked',
+            'Notifications for this site are blocked in your browser settings. Allow them, then reload this page.'],
+      unsupported: ["This browser can't show alerts",
+            "Keep SmartAttend open during your shift so you don't miss presence checks."],
+    }[st];
+    if (!copy) { slot.innerHTML = ''; return; }
+
+    slot.innerHTML = `
+      <div class="ep-alerts-card" role="region" aria-label="Presence alerts">
+        <i data-lucide="${st === 'off' ? 'bell-ring' : 'bell-off'}" class="ep-alerts-icon"></i>
+        <div class="ep-alerts-text">
+          <strong>${copy[0]}</strong>
+          <span>${copy[1]}</span>
+        </div>
+        ${st === 'off' ? `
+          <div class="ep-alerts-actions">
+            <button class="btn btn-primary btn-sm" id="ep-alerts-on">Turn on</button>
+            <button class="btn btn-ghost btn-sm" id="ep-alerts-later">Not now</button>
+          </div>` : ''}
+      </div>`;
+    safeIcons();
+
+    document.getElementById('ep-alerts-later')?.addEventListener('click', () => {
+      sessionStorage.setItem(ALERTS_DISMISS_KEY, '1');
+      slot.innerHTML = '';
+    });
+    document.getElementById('ep-alerts-on')?.addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      let result;
+      try { result = await PushAlerts.enable(); } catch (_) { result = 'off'; }
+      if (result === 'on') {
+        Toast.success('Alerts on', "We'll notify this phone when a presence check is due. Sending a test now…");
+        PushAlerts.test();
+      } else if (result === 'blocked') {
+        Toast.warning('Alerts blocked', 'Allow notifications for this site in your browser settings.');
+      } else {
+        Toast.error('Alerts not turned on', 'Please try again.');
+      }
+      _renderAlertsCard();
+    });
   }
 
   function _isClockedIn() {

@@ -170,6 +170,9 @@ const AuthModule = (() => {
   // ── Logout ─────────────────────────────────────────────────────────────
 
   async function logout() {
+    // Stop this person's presence alerts on this browser (shared phones).
+    // Not done on idle time-out: staff stay signed up for alerts during a shift.
+    if (typeof PushAlerts !== 'undefined') await PushAlerts.forget();
     try {
       await API.post('/auth/logout', {
         refresh_token: _safeStore('get', 'sa_refresh_token'),
